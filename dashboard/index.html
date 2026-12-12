@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dr. H3-A1TH: Operation Room Rescue</title>
+<link rel="stylesheet" href="/static/style.css?v=20261130b">
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+</head>
+<body>
+<header>
+  <nav>
+    <button class="tab active" data-tab="monitor">Patient Monitor</button>
+    <button class="tab" data-tab="sensors">Virtual Sensors</button>
+    <button class="tab" data-tab="operator">Operator</button>
+    <button class="tab" data-tab="learn">Learn</button>
+    <button class="tab" data-tab="log">Log</button>
+  </nav>
+  <div class="status">
+    <span id="st-server" class="pill bad">server</span>
+    <span id="st-robot" class="pill bad">robot</span>
+    <span id="st-pi" class="pill dim">pi</span>
+    <span id="st-phase" class="pill dim">IDLE</span>
+    <button class="start-game green" title="Start a new game (players from the Operator tab)">▶ Start game</button>
+    <button class="stop-game red" disabled title="End the game now and reset">■ Stop game</button>
+    <div id="mic" class="mic" data-state="off">
+      <button id="mic-toggle" type="button" role="switch" aria-checked="false" aria-labelledby="mic-name" aria-describedby="mic-label"
+              title="Hands-free “Hey H3” listening (Reachy’s mic when Reachy is connected)">
+        <span class="mic-track"><span class="mic-knob"></span></span>
+        <span id="mic-name" class="mic-name">Mic</span>
+      </button>
+      <button id="mic-label" class="mic-label" type="button" role="status" aria-live="polite" title="Open the Log tab">Off</button>
+    </div>
+  </div>
+</header>
+
+<!-- ======================================================= MONITOR -->
+<section id="tab-monitor" class="tabpane active">
+  <iframe id="live-monitor" title="Live rescue patient monitor" src="/static/live-monitor.html"></iframe>
+  <details class="monitor-details" hidden>
+    <summary>Session details</summary>
+  <div class="monitor">
+    <div class="col-left">
+      <div class="card health-card">
+        <div class="label">PATIENT HEALTH</div>
+        <div class="healthbar"><div id="health-fill"></div><div id="health-num">60</div></div>
+        <div id="health-delta" class="delta"></div>
+      </div>
+      <div class="vitals">
+        <div class="vital"><div class="label">HEART RATE</div><div id="v-hr" class="big green">--</div><div class="unit">bpm</div></div>
+        <div class="vital"><div class="label">SpO₂</div><div id="v-spo2" class="big cyan">--</div><div class="unit">%</div></div>
+        <div class="vital"><div class="label">BLOOD PRESSURE</div><div id="v-bp" class="big yellow">--</div><div class="unit">mmHg</div></div>
+      </div>
+      <div class="card ecg-card"><canvas id="ecg" width="900" height="160"></canvas></div>
+    </div>
+    <div class="col-right">
+      <div class="card timer-card">
+        <div class="label">TIME LEFT</div>
+        <div id="timer" class="timer">4:00</div>
+        <div class="tokens" id="tokens"></div>
+      </div>
+      <div class="card">
+        <div class="label">PROCEDURES</div>
+        <ul id="checklist" class="checklist"></ul>
+      </div>
+      <div class="card current">
+        <div class="label">NOW <span id="role-chip" class="chip"></span> <span id="hint-dots" class="hint-dots"></span></div>
+        <div id="current-title" class="current-title">Waiting to start</div>
+        <div id="station-view" class="station-view"></div>
+        <button id="ask-current" class="ghost" disabled>Ask about this procedure</button>
+      </div>
+    </div>
+  </div>
+  </details>
+  <div class="subtitle"><span class="who">Dr. H3-A1TH:</span> <span id="subtitle">Hello! Press Start on the Operator tab.</span></div>
+  <div id="overlay" class="overlay hidden"><div id="overlay-text"></div><div id="overlay-sub"></div></div>
+</section>
+
+<!-- ======================================================= VIRTUAL SENSORS -->
+<section id="tab-sensors" class="tabpane">
+  <p class="note"><label><input type="checkbox" id="virt-stream"> keep streaming virtual distance/IMU even while the real Pi is connected</label><br>
+    These controls send <b>exactly</b> the JSON the Raspberry Pi 5 sensor node will send
+    (<code>pi/sensor_node.py</code>). The highlighted station is the one the game is listening to.
+    Last event sent: <code id="last-sent">-</code></p>
+  <div class="autopilot card">
+    <b>Autopilot (whole-game test):</b>
+    <button data-auto="perfect">Perfect team</button>
+    <button data-auto="struggling">Struggling team (hints + mistakes)</button>
+    <button data-auto="idle">Do nothing (health runs out)</button>
+    <button data-auto="off" class="ghost">Stop autopilot</button>
+    <span id="auto-status" class="dim"></span>
+  </div>
+  <div class="sensor-grid">
+    <div class="card sensor" data-station="cpr">
+      <h3>1 · CPR <small>Qwiic Button 0x6F</small></h3>
+      <button id="cpr-press" class="bigbtn red">Press heart <small>(Space)</small></button>
+      <div class="row">Auto-press:
+        <select id="cpr-bpm"><option value="0">off</option><option value="80">80 bpm (too slow)</option>
+        <option value="110">110 bpm (correct)</option><option value="150">150 bpm (too fast)</option></select></div>
+      <div class="readout" id="ro-cpr"></div>
+    </div>
+    <div class="card sensor" data-station="wound">
+      <h3>2 · Wound care <small>VCNL4040 distance 0x60</small></h3>
+      <div class="row">Proximity (higher = closer) <input type="range" id="wound-prox" min="0" max="2000" step="10" value="0"><span id="wound-prox-v">0</span></div>
+      <p class="dim">Covered when ≥ <span id="wound-thr">300</span> (≈1 inch; the Pi uses its own calibration).</p>
+      <button id="wound-quick">Cover (≈½ inch)</button> <button id="wound-lift" class="ghost">Lift off</button>
+      <div class="readout" id="ro-wound"></div>
+    </div>
+    <div class="card sensor" data-station="fluids">
+      <h3>3 · Fluids <small>Rotary encoder 0x36</small></h3>
+      <div class="row"><button data-turn="-4">⟲ −4</button><button data-turn="-1">−1</button>
+        <button data-turn="1">+1</button><button data-turn="4">+4 ⟳</button></div>
+      <div class="gauge"><div class="zone" id="fl-zone"></div><div class="fill" id="fl-fill"></div></div>
+      <div class="readout" id="ro-fluids"></div>
+    </div>
+    <div class="card sensor" data-station="epipen">
+      <h3>4 · EpiPen <small>IMU 0x6A + administer button</small></h3>
+      <div class="row">Tilt from vertical <input type="range" id="epi-angle" min="0" max="90" value="60"><span id="epi-angle-v">60°</span></div>
+      <button class="bigbtn administer">Hold: EpiPen in the dummy</button>
+      <button id="epi-straight" class="ghost">Hold straight (0°)</button>
+      <div class="readout" id="ro-epipen"></div>
+    </div>
+    <div class="card sensor" data-station="splinter">
+      <h3>5 · Splinter <small>MPR121 pads 7 &amp; 10 + operator</small></h3>
+      <button class="splinter-removed green">Splinter removed (operator)</button>
+      <button data-edge="7" class="warn">Touch pad 7 (ouch)</button>
+      <button data-edge="10" class="warn">Touch pad 10 (ouch)</button>
+      <div class="readout" id="ro-splinter"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= OPERATOR -->
+<section id="tab-operator" class="tabpane">
+  <div class="op-grid">
+    <div class="card">
+      <h3>Session</h3>
+      <div class="row">Players <select id="players"><option>1</option><option>2</option><option>3</option><option selected>4</option></select>
+        <button id="btn-start" class="bigbtn green">Start game</button>
+        <button class="stop-game bigbtn red" disabled>■ Stop game</button></div>
+      <div class="row"><button data-cmd="pause">Pause</button><button data-cmd="resume">Resume</button>
+        <button data-cmd="mark_done">Mark station done</button><button data-cmd="rescue" class="warn">Rescue</button>
+        <button data-cmd="reset" class="ghost">Reset</button></div>
+        <div class="row"><button data-cmd="test_questions" title="Skip the game: Reachy says the ending and opens question time">Test: jump to question time</button></div>
+      <div class="row">Skip to: <select id="skip"></select><button id="btn-skip">Go</button></div>
+      <div class="row">Voice comes from
+        <select id="speech-out"><option value="auto">auto</option><option value="robot">robot</option>
+          <option value="dashboard">this dashboard</option><option value="both">both</option></select>
+        <label><input type="checkbox" id="dash-voice" checked> allow voice on this screen</label>
+        <label><input type="checkbox" id="beeps" checked> monitor beeps</label></div>
+      <p class="dim">Keys: <b>S</b> start · <b>P</b> pause/resume · <b>D</b> mark done · <b>R</b> rescue (Operator tab only)</p>
+    </div>
+    <div class="card">
+      <h3>Robot connection test</h3>
+      <div id="robot-info" class="readout">not connected</div>
+      <div class="row"><button id="btn-ping">Ping robot</button><span id="ping-out" class="dim"></span>
+        <button data-say="test">Say test line</button></div>
+      <div class="row">Gestures:
+        <button data-g="nod">nod</button><button data-g="shake">shake</button><button data-g="tilt">tilt</button>
+        <button data-g="celebrate">celebrate</button><button data-g="wince">wince</button>
+        <button data-g="worried">worried</button><button data-g="bow">bow</button>
+        <button data-g="scan">scan</button><button data-g="count">count</button></div>
+      <div class="row">Look at:
+        <button data-look="players">players</button><button data-look="dashboard">dashboard</button>
+        <button data-look="cpr">cpr</button><button data-look="wound">wound</button>
+        <button data-look="fluids">fluids</button><button data-look="epipen">epipen</button>
+        <button data-look="splinter">splinter</button></div>
+      <div class="row">CPR metronome: <button data-metro="1">on</button><button data-metro="0">off</button></div>
+    </div>
+    <div class="card woz">
+      <h3>Wizard-of-Oz station controls</h3>
+      <p class="dim">EpiPen: press and <b>hold</b> while the student keeps the pen in the dummy (key <b>A</b>); the IMU must stay within ±<span class="epi-thr">20</span>° of vertical for 3&nbsp;s. Splinter: click when it is out (key <b>X</b>).</p>
+      <div class="row"><button class="bigbtn administer">Hold: EpiPen administered</button>
+        <button class="bigbtn green splinter-removed">Splinter removed</button></div>
+      <div id="woz-status" class="readout"></div>
+      <div class="woz-ask">
+        <button id="woz-voice" class="bigbtn hold-ask" type="button" title="Hold while the student speaks to Reachy">🎤 Hold to ask Reachy</button>
+        <div class="woz-ask-out">
+          <div id="woz-voice-status" class="dim" aria-live="polite"></div>
+          <div id="woz-voice-answer" class="woz-voice-answer"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Health reaction test</h3>
+      <p class="dim">Changes health directly so you can watch Reachy react (antennas, breathing, worry/celebrate).</p>
+      <div class="row"><button data-dh="-10">−10</button><button data-dh="-3">−3 (mistake)</button>
+        <button data-dh="12">+12 (success)</button></div>
+      <div class="row">Set: <button data-sh="85">85 calm</button><button data-sh="45">45 concerned</button>
+        <button data-sh="20">20 urgent</button><button data-sh="0">0</button></div>
+    </div>
+    <div class="card">
+      <h3>Session stats</h3>
+      <div id="stats" class="readout"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= LEARNING ASSISTANT -->
+<section id="tab-learn" class="tabpane">
+  <div class="learn-grid">
+    <div class="card">
+      <h3>Ask Reachy a science question</h3>
+      <p class="dim">Answers use retrieved passages from the NYS middle-school science standards and AHA CPR/ECC guideline reference. Ollama runs separately; this dashboard works without the physical robot.</p>
+      <form id="edu-form">
+        <label class="row" for="edu-station">Procedure context
+          <select id="edu-station">
+            <option value="">General science</option>
+            <option value="cpr">CPR</option>
+            <option value="wound">Wound care</option>
+            <option value="fluids">Fluids</option>
+            <option value="epipen">EpiPen</option>
+            <option value="splinter">Splinter</option>
+          </select>
+        </label>
+        <label for="edu-question">Student question</label>
+        <textarea id="edu-question" maxlength="500" rows="3" required placeholder="Why do body systems need to work together?"></textarea>
+        <div class="row">
+          <button id="edu-ask" class="bigbtn green" type="submit">Ask Ollama</button>
+          <button id="edu-voice" class="bigbtn hold-ask" type="button" title="Hold while the student speaks to Reachy">🎤 Hold to ask Reachy</button>
+          <button id="edu-wake" class="bigbtn" type="button">Hey H3</button>
+          <label class="handsfree"><input id="edu-handsfree" type="checkbox"> Hands-free: say <b>“Hey H3, …”</b></label>
+          <button id="edu-hint" type="button">Get a science hint</button>
+          <label><input id="edu-speak" type="checkbox" checked> use dashboard speech only when Reachy is disconnected</label>
+          <button id="edu-speech-test" type="button">Test dashboard speech</button>
+        </div>
+      </form>
+      <div id="edu-status" class="dim" role="status" aria-live="polite"></div>
+      <div id="edu-answer" class="edu-answer" aria-live="polite"></div>
+      <div id="edu-references" class="dim"></div>
+      <div id="edu-answer-sources" class="edu-sources"></div>
+    </div>
+    <div class="card">
+      <h3>Curriculum sources</h3>
+      <p class="dim">The assistant can only use passages retrieved from this local curriculum index. It does not provide treatment advice.</p>
+      <div id="edu-source-list" class="edu-sources">Loading curriculum sources…</div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= LOG -->
+<section id="tab-log" class="tabpane">
+  <div class="row"><button id="log-clear" class="ghost">Clear view</button>
+    <label><input type="checkbox" id="log-sensors"> show raw sensor events</label></div>
+  <div id="log" class="log"></div>
+</section>
+
+<script src="/static/app.js?v=20261130b"></script>
+</body>
+</html>

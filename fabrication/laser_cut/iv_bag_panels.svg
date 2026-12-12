@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="310mm" height="180mm" viewBox="0 0 310 180">
+<title>IV bag panels</title>
+<path d="M22,25 H88 A12,12 0 0 1 100,37 V153 A12,12 0 0 1 88,165 H22 A12,12 0 0 1 10,153 V37 A12,12 0 0 1 22,25 Z" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<path d="M46.0,31 H64.0 A3,3 0 0 1 67.0,34 V34 A3,3 0 0 1 64.0,37 H46.0 A3,3 0 0 1 43.0,34 V34 A3,3 0 0 1 46.0,31 Z" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="18" cy="47" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="92" cy="47" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="18" cy="157" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="92" cy="157" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="55.0" cy="133" r="3.75" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="45.0" cy="123" r="1.35" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="65.0" cy="123" r="1.35" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="45.0" cy="143" r="1.35" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="65.0" cy="143" r="1.35" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<line x1="22" y1="53" x2="40" y2="53" fill="none" stroke="#0000FF" stroke-width="0.1"/>
+<line x1="22" y1="65" x2="32" y2="65" fill="none" stroke="#0000FF" stroke-width="0.1"/>
+<line x1="22" y1="77" x2="40" y2="77" fill="none" stroke="#0000FF" stroke-width="0.1"/>
+<line x1="22" y1="89" x2="32" y2="89" fill="none" stroke="#0000FF" stroke-width="0.1"/>
+<line x1="22" y1="101" x2="40" y2="101" fill="none" stroke="#0000FF" stroke-width="0.1"/>
+<line x1="22" y1="113" x2="32" y2="113" fill="none" stroke="#0000FF" stroke-width="0.1"/>
+<path d="M70,55 V67 M75,55 L80,67 L85,55" fill="none" stroke="#0000FF" stroke-width="0.1"/>
+<path d="M122,25 H188 A12,12 0 0 1 200,37 V153 A12,12 0 0 1 188,165 H122 A12,12 0 0 1 110,153 V37 A12,12 0 0 1 122,25 Z" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<path d="M146.0,31 H164.0 A3,3 0 0 1 167.0,34 V34 A3,3 0 0 1 164.0,37 H146.0 A3,3 0 0 1 143.0,34 V34 A3,3 0 0 1 146.0,31 Z" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="118" cy="47" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="192" cy="47" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="118" cy="157" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="192" cy="157" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<path d="M133,43 H177 A8,8 0 0 1 185,51 V139 A8,8 0 0 1 177,147 H133 A8,8 0 0 1 125,139 V51 A8,8 0 0 1 133,43 Z" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<path d="M222,25 H288 A12,12 0 0 1 300,37 V153 A12,12 0 0 1 288,165 H222 A12,12 0 0 1 210,153 V37 A12,12 0 0 1 222,25 Z" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<path d="M246.0,31 H264.0 A3,3 0 0 1 267.0,34 V34 A3,3 0 0 1 264.0,37 H246.0 A3,3 0 0 1 243.0,34 V34 A3,3 0 0 1 246.0,31 Z" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="218" cy="47" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="292" cy="47" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="218" cy="157" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+<circle cx="292" cy="157" r="1.60" fill="none" stroke="#FF0000" stroke-width="0.1"/>
+</svg>

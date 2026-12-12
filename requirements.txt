@@ -1,0 +1,9 @@
+# Game server + robot client (on the Reachy Mini these come with the reachy_mini SDK)
+reachy_mini
+fastapi
+uvicorn[standard]
+websockets
+numpy
+openai
+# optional: MQTT bridge to the Pi instead of websockets
+# paho-mqtt

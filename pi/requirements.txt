@@ -1,0 +1,3 @@
+# Raspberry Pi 5 sensor node (direct I2C drivers; no Adafruit/SparkFun libraries needed)
+smbus2
+websockets

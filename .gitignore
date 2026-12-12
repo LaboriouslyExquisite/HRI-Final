@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+logs/
+*.wav
+.DS_Store
+.env
+audio_cache/
+pi/pi_calibration.json

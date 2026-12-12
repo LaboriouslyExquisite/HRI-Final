@@ -1,0 +1,5 @@
+# Laptop game server + dashboard (no robot SDK needed)
+fastapi
+uvicorn[standard]
+websockets
+openai

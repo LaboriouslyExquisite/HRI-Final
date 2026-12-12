@@ -1,0 +1,176 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8090
+  },
+
+  "game": {
+    "max_session_seconds": 240,
+    "debrief_reserve_seconds": 14,
+    "start_health": 60,
+    "max_health": 100,
+    "sensor_mode": "demo",
+    "sensor_mode_note": "demo = dashboard sliders/virtual sensors allowed; hardware = only Pi sensors and operator buttons change the game",
+    "health_model": {
+      "lose_after_seconds": 150,
+      "while_treating": {"cpr_good_pace": 0.3, "epipen_holding": 0.3, "fluids_overfilled": 0.5},
+      "note": "Health is a budget tied to the clock: with nothing treated, the live conditions take health from 100 to 0 in lose_after_seconds (2:30 of the 3:00 game), each an equal share. While a station is being worked on its share shrinks (wound: follows the bleed rate, so pressure slows it; fluids: falls to 0 as the bag reaches green_min; CPR: x0.3 during good-pace compressions; EpiPen: x0.3 while held straight). Treating a condition stops its drain and adds success_bonus; a mistake costs mistake_penalty."
+    },
+    "patient": {
+      "blood_total_ml": 1000,
+      "blood_lost_start_ml": 150,
+      "blood_step_ml": 20,
+      "bleed_ml_s": 5.0,
+      "bleed_ml_s_partial": 2.5,
+      "bleed_ml_s_pressed": 0.8,
+      "pressure_partial_prox": 150,
+      "pressure_hysteresis_prox": 25,
+      "pressure_full_scale_prox": 600,
+      "fluid_min_level": 40,
+      "severity_start": 35,
+      "severity_up_bleeding_per_s": 0.35,
+      "severity_up_splinter_per_s": 0.15,
+      "severity_down_pressure_per_s": 1.2,
+      "severity_down_treated_per_s": 0.6,
+      "severity_drop_on_splinter": 15,
+      "note": "simulated values (no sensor measures them): blood volume, bleeding rate, wound severity. Bleeding: no pressure = bleed_ml_s, partial (prox >= pressure_partial_prox) = partial rate, covered = pressed rate, covered for wound.hold_seconds = stopped."
+    },
+    "rewards": {
+      "points_per_token": 100,
+      "points_per_badge": 50,
+      "points_per_level": 400
+    },
+    "success_bonus": 10,
+    "mistake_penalty": 3,
+    "mistake_cooldown_seconds": 4,
+    "hint_after_seconds": [15, 30, 45],
+    "mood_thresholds": {"concerned": 60, "urgent": 30},
+    "challenge_order": ["cpr", "wound", "fluids", "epipen", "splinter"],
+    "challenge_order_note": "the conditions in the game; all run at the same time (this is not a treatment order)",
+    "roles": ["Red", "Blue", "Green", "Yellow"],
+    "default_players": 4,
+    "words_per_second": 2.6,
+    "story": {
+      "enabled": true,
+      "practice_try_seconds": 5,
+      "tutorial_seconds": 60,
+      "tutorial_start_health": 33,
+      "tutorial_drain_per_s": 0.33,
+      "tutorial_min_health": 5,
+      "game_seconds": 180,
+      "questions_min_seconds": 60,
+      "timing_note": "Top-right clock: tutorial_seconds for the practice round (health starts at tutorial_start_health and drops by tutorial_drain_per_s, never below tutorial_min_health), then game_seconds once Alex's game starts (health resets to 100). After the debrief, Reachy always asks for questions: question time is whatever is left of game_seconds, but never less than questions_min_seconds.",
+      "practice_cpr_good": 6,
+      "conditions_per_game": 3,
+      "wrong_station_penalty": 3,
+      "wrong_station_cooldown_s": 8,
+      "pause_drain_during_answer": true,
+      "fixed_scenarios": [],
+      "note": "Story mode (game/scenarios.py): a practice round (about a minute) through every station: Reachy explains it, then the team has practice_try_seconds to try it (a success moves on early), then Reachy tells the story of one patient, Alex, with three problems at once, and only those conditions are live. The team picks stations from the symptoms; a station Alex does not need gets an explanation and wrong_station_penalty once. The 3-minute game clock (game_seconds) starts when the game starts. fixed_scenarios = list of scenario ids for testing (e.g. [\"peanut\", \"bunkbed\", \"race\"]). enabled false = the original five-condition game."
+    }
+  },
+
+  "challenges": {
+    "cpr": {
+      "target_compressions": 15,
+      "good_interval_min_s": 0.46,
+      "good_interval_max_s": 0.66,
+      "bad_streak_for_mistake": 4,
+      "metronome_bpm": 110
+    },
+    "wound": {
+      "hold_seconds": 5.0,
+      "prox_covered_above": 300,
+      "release_grace_s": 0.4,
+      "early_release_mistake_after_s": 1.0
+    },
+    "fluids": {
+      "start_level": 20,
+      "green_min": 55,
+      "green_max": 75,
+      "overfill_above": 90,
+      "hold_seconds": 3.0,
+      "level_per_encoder_step": 2.5
+    },
+    "epipen": {
+      "max_angle_from_vertical_deg": 20,
+      "hold_seconds": 3.0
+    },
+    "splinter": {
+      "edge_pads": [7, 10]
+    }
+  },
+
+  "robot": {
+    "head_safety": {
+      "lift_mm": 10,
+      "tilt_lift_mm_per_deg": 0.12,
+      "max_extra_lift_mm": 8,
+      "max_pitch_down_deg": 22,
+      "max_pitch_up_deg": 25,
+      "max_roll_deg": 20
+    },
+    "station_gaze_deg": {
+      "players":  {"yaw": 25,  "pitch": 5},
+      "cpr":      {"yaw": 0,   "pitch": -22},
+      "wound":    {"yaw": 18,  "pitch": -14},
+      "fluids":   {"yaw": 32,  "pitch": -18},
+      "epipen":   {"yaw": 12,  "pitch": -16},
+      "splinter": {"yaw": 6,   "pitch": -10},
+      "dashboard":{"yaw": -30, "pitch": 0}
+    },
+    "max_body_yaw_deg": 25,
+    "control_hz": 30
+  },
+
+  "speech": {
+    "output": "auto",
+    "voice": "Dr.H3-A1TH",
+    "voices": {
+      "Dr.H3-A1TH": "0zigVmeVLywi9Ee6si3t",
+      "Dr.H3-A1TH v1": "MaWgAwVEBkfDg4a9SVmi"
+    },
+    "model": "eleven_v4",
+    "stability": 0.5,
+    "similarity_boost": 0.75,
+    "voice_note": "Robot speech uses ElevenLabs when ELEVENLABS_API_KEY is in .env (see .env.example); 'voice' picks a name from 'voices'. Without a key it falls back to espeak-ng / piper.",
+    "note": "auto = robot speaks if it has a TTS engine, otherwise the dashboard browser speaks. Other values: robot, dashboard, both."
+  },
+  "sfx": {
+    "enabled": true,
+    "note": "Sound effects generated once with ElevenLabs (same key as the voice) and cached in audio_cache/. Edit a prompt or seconds to get a new sound. The robot's next line waits until the effect ends. fallback = built-in Reachy sound used if there is no key or generation fails.",
+    "gain": 0.8,
+    "sounds": {
+      "welcome": {
+        "prompt": "Cheerful short welcome jingle for a kids game, bright xylophone and bouncy synth, friendly robot doctor saying hello, ends on a happy note",
+        "seconds": 3.5,
+        "fallback": "wake_up.wav"
+      },
+      "challenge": {
+        "prompt": "Short playful whoosh with a sparkly chime, a new task is starting, cartoon kids game",
+        "seconds": 1.5,
+        "fallback": null
+      },
+      "success": {
+        "prompt": "Happy ascending three-note chime with a little sparkle, task complete, cartoon kids game",
+        "seconds": 1.5,
+        "fallback": null
+      },
+      "win": {
+        "prompt": "Short gentle warm two-note chime, calm and kind, job well done, no voices, no cheering",
+        "seconds": 2.0,
+        "fallback": null
+      },
+      "lose": {
+        "prompt": "Gentle cartoon sad trombone wah wah wah, soft and kid friendly, not scary",
+        "seconds": 2.5,
+        "fallback": "go_sleep.wav"
+      },
+      "timeup": {
+        "prompt": "Cartoon alarm clock ringing briefly then a soft boing, kid friendly",
+        "seconds": 2.5,
+        "fallback": "impatient1.wav"
+      }
+    }
+  }
+}

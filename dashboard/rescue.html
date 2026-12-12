@@ -1,0 +1,1089 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dr. H3-A1TH Rescue</title>
+<!--
+  Dr. H3-A1TH · Rescue dashboard (student screen)
+  ------------------------------------------------
+  Served by the game server at http://<laptop>:8090/rescue. The operator console stays at /.
+  Opened as a local file (no server) it runs an offline preview with the same game rules.
+
+  Three layers, kept separate:
+    1. SENSOR INPUT  window.DrH3.ingest(evt)   one entry point for every sensor event
+    2. GAME STATE    the server's snapshot (live) or LocalGame (offline preview)
+    3. RENDERING     render(vm) draws a view model; it never changes game state
+
+  Sensor event format (same JSON the Raspberry Pi sends to /ws/sensors):
+    CPR       {"station":"cpr","type":"press"}                          one compression
+    Bleeding  {"station":"wound","type":"reading","prox":420,"covered":false}
+                 proximity of the gauge/hand over the wound (VCNL4040). Partial pressure from
+                 game.patient.pressure_partial_prox, full when covered (Pi calibration).
+    Fluids    {"station":"fluids","type":"turn","delta":1}   or  {"type":"level","value":55}
+    EpiPen    {"station":"epipen","type":"imu","angle_deg":6,"x_deg":4,"y_deg":-4}
+                 angle_deg = tilt from vertical (the Pi IMU sends only this; calibrate with
+                 ./pi/run_pi.sh calibrate epipen). x_deg/y_deg only when a source measures both.
+              {"station":"epipen","type":"administer","on":true}   contact (operator button)
+    Splinter  {"station":"splinter","type":"touch"|"release","pad":"edge","electrode":7}
+              {"station":"splinter","type":"removed"}             (operator confirms)
+
+  Convenience: window.DrH3.update({cprPress, pressureProx, fluidLevel, fluidTurn, epiX, epiY,
+               epiContact, splinterTouch, splinterRemoved}) builds those events.
+  Other API:   DrH3.state() -> current view model · DrH3.setMode("demo"|"hardware")
+               DrH3.start() · DrH3.reset() · DrH3.pause()
+
+  Hardware mode: demo controls are disabled and the server drops "virtual" sensor events;
+  operator inputs (EpiPen contact, splinter removed) still work because the hardware has no
+  sensor for them. Pause: the game clock, health and scoring stop; live readings keep showing
+  but are not scored; animations pause.
+-->
+<style>
+:root{--ink:#101e36;--muted:#6f7f95;--blue:#078bfa;--blue-dark:#0870cf;--line:#dfe8f2;--red:#e5484d;--green:#22a06b;--orange:#e8930c;--card:#fff;--soft:#f6f9fd;--bg1:#fff;--bg2:#f3f7fc}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:radial-gradient(ellipse at 30% 0,var(--bg1) 25%,var(--bg2) 100%);color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);border-radius:12px;background:#f6f8fb;padding:9px 14px;transition:background .2s,transform .15s,opacity .2s}
+button:hover:not(:disabled){background:#e9f3ff}
+button:active:not(:disabled){transform:scale(.97)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #75bfff;outline-offset:3px}
+.app{max-width:1600px;margin:auto;padding:18px 24px 24px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;clip:rect(0,0,0,0);overflow:hidden}
+
+/* header */
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 4px 14px;border-bottom:1px solid var(--line);margin-bottom:16px;flex-wrap:wrap}
+.brand{display:flex;gap:11px;align-items:center;font-size:23px;font-weight:720;letter-spacing:-.6px;white-space:nowrap}
+.brand svg{width:28px;height:28px;fill:var(--red)}
+.brand small{font-size:13px;font-weight:500;color:var(--muted);letter-spacing:0}
+.top-meta{display:flex;align-items:center;gap:18px;font-size:18px;font-weight:640;letter-spacing:-.3px}
+.top-meta>.sep{width:1px;height:24px;background:#c9d6e5}
+.top-meta svg{width:21px;height:21px;vertical-align:-4px;margin-right:6px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.level{padding:5px 15px;background:linear-gradient(#d9eeff,#c3e3ff);border-radius:20px;color:#13517f;font-size:14px}
+.conn{font-size:11px;font-weight:600;padding:4px 9px;border-radius:12px;background:#eef3f8;color:#5d7088;letter-spacing:0}
+.conn.live{background:#e4f1ff;color:#1767a8}.conn.hw{background:#e3f4ec;color:#1d7a51}.conn.off{background:#fdecec;color:#b8383d}
+.pause{width:40px;height:38px;padding:0;font-size:17px;border-radius:12px}
+.clock.low{color:var(--red)}
+
+/* health */
+.health{display:grid;grid-template-columns:auto auto 1fr;gap:28px;align-items:center;padding:18px 26px 20px;margin-bottom:18px;border-radius:22px;background:linear-gradient(110deg,#f3faff,#eaf5ff);border:1px solid #d8eaff;box-shadow:0 5px 15px #4b8fc20a;transition:border-color .6s,background .6s}
+.health.critical{border-color:#f4c4c6;background:linear-gradient(110deg,#fff8f8,#fdf0f1)}
+.health-title{display:flex;align-items:center;gap:16px;font-size:24px;font-weight:700;letter-spacing:-.6px;white-space:nowrap}
+.health-title svg{width:48px;height:48px;stroke:var(--red);stroke-width:2.5;fill:none}
+.health-value{font-size:58px;font-weight:720;letter-spacing:-2.5px;white-space:nowrap;border-left:1px solid #b8cde0;padding-left:28px;font-variant-numeric:tabular-nums}
+.health-value small{font-size:28px;font-weight:500;letter-spacing:-1px;color:#4f6580}
+.track{height:24px;border-radius:20px;background:linear-gradient(#d6e1ee,#e7eef7);overflow:hidden;box-shadow:inset 0 1px 3px #1a41700d}
+.track-fill{height:100%;width:60%;border-radius:inherit;background:linear-gradient(#18a6ff,#0785ee);transition:width .8s cubic-bezier(.2,.8,.2,1),background .6s}
+.track-fill.caution{background:linear-gradient(#f6b23e,#e8930c)}.track-fill.urgent{background:linear-gradient(#f2696d,#df3d43)}
+.health-ticks{display:flex;justify-content:space-between;color:#5d7897;font-size:11px;margin-top:7px}
+.health-sub{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:#55708d;margin-top:8px;flex-wrap:wrap}
+.health-sub b{font-weight:600}
+.drain{color:#b8383d}
+
+/* layout */
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:16px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.card{position:relative;min-width:0;border-radius:22px;border:1px solid var(--line);background:linear-gradient(145deg,#fff,#f9fbff);padding:16px 18px 14px;box-shadow:0 6px 20px #223e6806;overflow:hidden;transition:border-color .5s,box-shadow .5s}
+.card.focus{border-color:#a9d3fb;box-shadow:0 0 0 3px #e2f1ff,0 6px 20px #223e6808}
+.card.resolved{border-color:#bfe6d2}
+.card.nosignal .card-body{opacity:.35;filter:grayscale(.6)}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:26px}
+h2{margin:0;font-size:18px;font-weight:690;letter-spacing:-.4px;display:flex;align-items:center;gap:8px}
+h2 .ico{width:20px;height:20px;stroke:#2c78bd;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pill{font-size:11px;font-weight:620;border-radius:20px;padding:4px 10px;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.pill.blue{color:#1767a8;background:#e5f2ff}.pill.red{color:#c4373d;background:#ffe8e9}.pill.orange{color:#9a5f0a;background:#fff0d9}.pill.green{color:#1c7a50;background:#e0f4ea}.pill.grey{color:#5f7086;background:#edf1f6}
+.pill i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+.card-body{display:flex;align-items:center;gap:14px;min-height:168px;transition:opacity .3s}
+.foot{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:#6f86a0;margin-top:6px;min-height:16px}
+.tag{font-size:10px;color:#7d8ea4;border:1px solid #dbe5ef;border-radius:7px;padding:1px 6px;white-space:nowrap}
+.tag.sim{color:#8a6a2f;border-color:#efdcb8;background:#fffaf0}
+.reading{font-size:44px;font-weight:710;letter-spacing:-2px;line-height:1.05;white-space:nowrap;font-variant-numeric:tabular-nums}
+.reading small{font-size:20px;font-weight:600;letter-spacing:-.4px;color:#4f6580}
+.label{font-size:11px;color:var(--muted)}
+.signal-banner{display:none;position:absolute;inset:auto 14px 40px 14px;text-align:center;font-size:12px;font-weight:600;color:#7a8799;background:#f3f6f9;border:1px dashed #c8d3df;border-radius:10px;padding:6px}
+.card.nosignal .signal-banner{display:block}
+.done-mark{position:absolute;top:14px;right:16px}
+
+/* fluid */
+.fluid{background:linear-gradient(130deg,#f1f8ff,#e8f3ff);border-color:#d9eafe}
+.iv{position:relative;width:110px;height:172px;flex:none;margin-left:auto}
+.iv-neck{position:absolute;top:0;left:40px;width:30px;height:18px;border:2px solid #7daed5;border-radius:7px;background:#edf8ff}
+.iv-bag{position:absolute;top:13px;left:10px;right:10px;height:128px;border-radius:22px 22px 26px 26px;border:2px solid #669dcd;background:linear-gradient(110deg,#bcdcf480,#ffffffc9 20%,#c8e7ff70 90%);box-shadow:inset 2px 0 0 #fff,inset -4px 0 0 #8ab6db55}
+.iv-inside{position:absolute;inset:6px;border-radius:16px 16px 21px 21px;overflow:hidden}
+.water{position:absolute;bottom:0;left:0;width:100%;height:40%;background:linear-gradient(100deg,#52c5ff,#0b98f6 80%);transition:height 1.1s cubic-bezier(.3,.7,.3,1)}
+.wave{position:absolute;top:-4px;left:-25%;width:150%;height:9px;border-radius:50%;background:#9cddff;animation:wave 3.2s ease-in-out infinite}
+.band{position:absolute;left:0;right:0;background:#22a06b14;border-top:1px solid #22a06b55;border-bottom:1px solid #22a06b55}
+.threshold{position:absolute;left:-8px;right:-10px;border-top:2px dashed #1665ad;z-index:2;transition:bottom .3s}
+.threshold span{position:absolute;right:2px;top:-15px;font-size:9px;font-weight:700;color:#1a5c94;background:#eef7ffcc;border-radius:4px;padding:0 3px}
+.iv-outlet{position:absolute;top:140px;left:46px;width:20px;height:13px;border:2px solid #75aad5;border-radius:0 0 5px 5px;background:#dbf0ff}
+.drip{position:absolute;top:156px;left:54px;width:4px;height:7px;border-radius:2px;background:#2aa8ff;opacity:0}
+.flowing .drip{animation:drip 1s linear infinite}
+.flowing .drip:nth-child(2){animation-delay:.5s}
+.flow-ind{display:flex;align-items:center;gap:6px;font-size:12px;color:#3f6c91;margin-top:10px}
+.flow-ind svg{width:26px;height:16px;stroke:#2c9cf5;stroke-width:1.7;fill:none;opacity:.35}
+.flowing .flow-ind svg{opacity:1;animation:flow 1.6s linear infinite}
+
+/* blood */
+.blood{background:linear-gradient(130deg,#fff6f6,#fcf0f2);border-color:#f5e2e6}
+.blood-meter{width:84px;height:168px;position:relative;flex:none;margin-left:auto}
+.tube{position:absolute;left:4px;top:2px;bottom:4px;width:42px;border:2px solid #b2bccb;border-radius:50% 50% 21px 21px/6px 6px 21px 21px;background:linear-gradient(90deg,#e8ecf1,#fff 40%,#e3e8ee)}
+.tube-inner{position:absolute;inset:5px 4px;border-radius:4px 4px 15px 15px;overflow:hidden;display:flex;flex-direction:column-reverse;gap:2px}
+.seg{flex:1;min-height:0;background:linear-gradient(90deg,#f19a9d,#e9535d 70%,#df414c);transition:opacity .5s,transform .5s}
+.seg.gone{opacity:.06}
+.seg.dropping{animation:segdrop .7s ease-in forwards}
+.scale{position:absolute;right:0;top:4px;bottom:6px;display:flex;flex-direction:column;justify-content:space-between;color:#6b7d92;font-size:9px}
+.lost-line{font-size:13px;color:#8a5c63;margin-top:2px}
+.lost-line b{font-size:20px;color:#c4373d;font-variant-numeric:tabular-nums}
+.pressure{display:flex;align-items:center;gap:10px;margin-top:12px;padding:8px 10px;border-radius:12px;background:#ffffffb0;border:1px solid #f1e1e4}
+.p-ring{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;background:conic-gradient(#3a9ef0 calc(var(--p,0)*3.6deg),#e6edf5 0);transition:background .2s}
+.p-ring span{width:28px;height:28px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:10px;font-weight:700;color:#2b5f8c}
+.p-text{font-size:12px;line-height:1.3}
+.p-text b{display:block;font-size:13px}
+.p-hold{height:5px;border-radius:4px;background:#e9eef4;margin-top:4px;overflow:hidden;width:100%}
+.p-hold i{display:block;height:100%;width:0;background:var(--green);transition:width .2s}
+
+/* CPR */
+.heart-wrap{width:118px;height:118px;flex:none;position:relative;display:grid;place-items:center}
+.heart-wrap .ring{position:absolute;inset:0;border-radius:50%;border:4px solid #e2f1ff;opacity:.9}
+.heart-wrap .ring:nth-child(2){inset:12px;border-width:3px}
+.heart{width:62px;height:62px;fill:url(#heartGradient);filter:drop-shadow(0 3px 3px #0c90e522);transition:opacity .4s}
+.beat .heart{animation:beat .42s ease-out}
+.beat .ring{animation:ripple .6s ease-out}
+.cpr.idle .heart{opacity:.3}
+.pace-meter{position:relative;display:flex;gap:3px;margin-top:14px;height:9px}
+.pace-meter span{flex:1;border-radius:3px}
+.pace-meter .z1{background:var(--red)}.pace-meter .z2{background:var(--orange)}.pace-meter .z3{background:var(--green)}.pace-meter .z4{background:var(--orange)}.pace-meter .z5{background:var(--red)}
+.pace-marker{position:absolute;top:-11px;margin-left:-5px;border:5px solid transparent;border-top:8px solid #1d3858;border-bottom:0;transition:left .5s;left:50%}
+.cpr.idle .pace-marker{opacity:.25}
+.pace-labels{display:flex;justify-content:space-between;font-size:9px;margin-top:5px;color:#6a7f96}
+.rhythm{position:relative;height:26px;margin-top:10px;border-radius:13px;background:#eef5fc;overflow:hidden}
+.rhythm .dot{position:absolute;top:7px;left:6px;width:12px;height:12px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px #cfe7ff;animation:rhythm var(--period,.55s) ease-in-out infinite alternate}
+.cpr.idle .rhythm .dot{animation:none;opacity:.25}
+.cpr-guide{font-size:13px;font-weight:600;margin-top:8px}
+
+/* EpiPen */
+.epi{background:linear-gradient(130deg,#fff,#eff8ff)}
+.epi-pad{width:58%;height:178px;flex:none;position:relative;touch-action:none}
+.epi-pad.draggable{cursor:grab}
+.epi-pad.draggable:active{cursor:grabbing}
+.epi-pad svg{width:100%;height:100%;overflow:visible}
+.pen{transform-origin:122px 140px;transition:transform .15s}
+.cone{transition:opacity .3s}
+.epi-data{flex:1;min-width:0}
+.coords{display:grid;gap:4px;font-size:13px;color:#345578;font-variant-numeric:tabular-nums}
+.coords b{font-weight:650}
+.hold-ring{width:72px;height:72px;position:relative;margin-top:10px}
+.hold-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.hold-ring circle{fill:none;stroke:#e1eaf3;stroke-width:6}
+.hold-ring .prog{stroke:var(--blue);stroke-linecap:round;stroke-dasharray:201;stroke-dashoffset:201;transition:stroke-dashoffset .2s}
+.hold-ring.complete .prog{stroke:var(--green)}
+.hold-num{position:absolute;inset:0;display:grid;place-items:center;font-size:15px;font-weight:660;font-variant-numeric:tabular-nums}
+.hold-num small{font-size:10px;color:#7288a1;font-weight:500}
+
+/* wound + splinter skin */
+.skin-visual{width:54%;height:140px;flex:none;position:relative;perspective:450px;display:grid;place-items:center}
+.skin{position:relative;width:140px;height:110px;border-radius:24px;transform:rotateX(38deg) rotateZ(-23deg);background:linear-gradient(130deg,#ffe4d3,#f0bfa8);box-shadow:-1px 8px 0 #e5b49d,0 14px 15px #88594516,inset 0 2px 2px #fff9;overflow:hidden}
+.redness{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,#e86a63b0 0,#ef917a55 40%,transparent 70%);transform:scale(var(--area,1));transition:opacity 1.2s,transform 1.2s}
+.contour{position:absolute;left:50%;top:48%;width:60px;height:46px;margin:-23px 0 0 -30px;border:1px solid #ea8676;border-radius:50%;opacity:0;animation:contour 3.2s ease-out infinite}
+.contour:nth-child(3){animation-delay:1.06s}.contour:nth-child(4){animation-delay:2.13s}
+.calm .contour{animation:none;opacity:0}
+.cut{position:absolute;left:50%;top:48%;width:40px;height:13px;margin:-6px 0 0 -20px;background:linear-gradient(#c43e42,#a62d35);border-radius:80% 10% 80% 10%;transform:rotate(-8deg) scale(var(--size,1));box-shadow:0 0 0 4px #f5867850;transition:transform 1.2s}
+.sev-row{display:flex;justify-content:space-between;font-size:11px;color:#617a96;margin-top:14px}
+.sev-bar{height:10px;border-radius:8px;background:#e1e8f1;margin-top:6px;overflow:hidden}
+.sev-bar i{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#ffc3b8,#ef5e66);transition:width 1s}
+.trend{font-size:12px;margin-top:8px;color:#5c7590}
+.shard{position:absolute;left:62px;top:28px;width:4px;height:34px;border-radius:50%;background:#8b5530;transform:rotate(28deg);box-shadow:0 0 0 3px #ffd46a,0 0 10px 3px #ffcf5a99;transition:transform .9s cubic-bezier(.3,.6,.3,1),opacity .9s}
+.removed .shard{transform:translate(18px,-46px) rotate(60deg);opacity:0}
+.tweezer{position:absolute;right:-6px;top:-8px;width:86px;height:96px;stroke:#6d839b;fill:#e4ecf5;stroke-width:2;transition:transform .9s,opacity .9s}
+.removed .tweezer{transform:translate(14px,-16px);opacity:.25}
+.touching .skin{box-shadow:-1px 8px 0 #e5b49d,0 0 0 3px #f5a524aa}
+
+/* sidebar */
+.rewards{border:1px solid var(--line);background:linear-gradient(145deg,#fff,#f8fbff);border-radius:22px;padding:18px 16px;display:flex;flex-direction:column;gap:16px;min-width:0;box-shadow:0 6px 20px #223e6806}
+.rewards h3{margin:0 0 10px;font-size:15px;font-weight:680;letter-spacing:-.2px}
+.tokens{display:flex;justify-content:space-between;gap:4px}
+.token{width:38px;height:38px;flex:none;border-radius:50%;border:2px solid #cdd7e3;display:grid;place-items:center;background:#fafcff;transition:all .5s}
+.token svg{width:19px;height:19px;stroke:#b4c1d0;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.token.earned{background:linear-gradient(135deg,#80d5ff,#0686ee);border-color:#4eaff4;box-shadow:inset 0 0 0 2px #c0e9ff,0 2px 5px #007ce12b}
+.token.earned svg{stroke:#fff}
+.token.pop{animation:pop .5s ease-out}
+.token-count{font-size:13px;color:#4f6580;text-align:center;margin-top:8px}
+.badges{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.badge{text-align:center;font-size:11px;color:#45637f;line-height:1.25}
+.badge svg{display:block;margin:0 auto 4px;width:46px;height:50px;transition:filter .5s,opacity .5s}
+.badge.locked svg{filter:grayscale(1);opacity:.35}
+.badge.reveal svg{animation:pop .6s ease-out}
+.xp-read{font-size:14px;color:#4f6580}.xp-read b{font-size:22px;color:var(--ink);letter-spacing:-.5px}
+.xp-track{height:10px;border-radius:8px;background:#e2eaf3;margin-top:8px;overflow:hidden}
+.xp-track i{display:block;height:100%;width:0;background:linear-gradient(#12a8ff,#087fec);border-radius:inherit;transition:width .8s}
+.feed{font-size:12px;color:#33557a;background:#eef6ff;border-radius:12px;padding:9px 11px;min-height:38px}
+.feed b{color:var(--green)}
+.tools{display:flex;gap:8px;margin-top:auto}
+.hint-btn{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:20px;background:linear-gradient(#f2f6fa,#e3ecf7);padding:11px}
+.hint-btn svg,.snd svg{width:19px;height:19px;stroke:#274968;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.snd{width:44px;padding:0;border:0;background:transparent}
+.snd[aria-pressed=true]{background:#e8f3ff}
+.hint-box{font-size:12px;color:#355f88;background:#eaf4ff;border-radius:12px;padding:10px 12px;line-height:1.45}
+
+/* vitals */
+.vitals{display:flex;align-items:center;gap:16px;margin-top:14px;padding:11px 18px;border:1px solid var(--line);border-radius:18px;background:#ffffffc0}
+.ecg-t{font-size:13px;font-weight:650}
+.ecg{flex:1;min-width:60px;height:30px;overflow:hidden}
+.ecg svg{width:200%;height:100%;stroke:#218ff0;stroke-width:1.5;fill:none;animation:scroll var(--ecg,6s) linear infinite}
+.vital{display:flex;align-items:center;gap:7px;border-left:1px solid #cfdbe8;padding-left:15px;white-space:nowrap}
+.vital .vl{font-size:10px;color:#647e98}
+.vital strong{font-size:20px;font-weight:650;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+.vital small{font-size:10px;color:#536b87;margin-left:2px}
+.vital.hr strong{color:#d8434a}
+
+/* under bar, subtitle, controls */
+.under{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:12px;font-size:12px;color:#6c7f96;flex-wrap:wrap}
+.subtitle{font-size:14px;color:#21456b;min-height:20px}
+.subtitle b{color:var(--blue-dark)}
+.outcome{display:none;margin-top:10px;padding:10px 14px;border-radius:12px;font-weight:600}
+.outcome.show{display:block}
+.outcome.win{background:#e3f5ec;color:#1c7a50}.outcome.lose,.outcome.timeup{background:#fff1e3;color:#9a5f0a}.outcome.rescue{background:#e8f2fd;color:#1767a8}
+details.controls{margin-top:12px;border:1px solid var(--line);border-radius:16px;background:#fff;padding:10px 16px}
+details.controls summary{cursor:pointer;font-size:13px;color:#4f6580;font-weight:600;padding:4px 0}
+.ctl-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0 4px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.seg-switch{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg-switch button{border:0;border-radius:0;padding:7px 13px;background:#fff}
+.seg-switch button[aria-pressed=true]{background:#e3f0fd;color:#145d99;font-weight:620}
+.ctl-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
+.ctl{display:flex;flex-direction:column;gap:7px;font-size:12px;color:#536b87;min-width:0}
+.ctl h4{margin:0;font-size:12px;color:var(--ink)}
+.ctl label{display:flex;flex-direction:column;gap:3px}
+.ctl label span{display:flex;justify-content:space-between}
+.ctl output{color:#227dcc;font-variant-numeric:tabular-nums}
+.ctl input[type=range]{width:100%;accent-color:var(--blue)}
+.ctl .row{display:flex;gap:6px;flex-wrap:wrap}
+.ctl .row button{padding:6px 10px;font-size:12px}
+.ctl .op{font-size:10px;color:#1d7a51}
+.note{font-size:11px;color:#7a8ba0;margin:10px 0 2px}
+.hw-only-note{display:none;font-size:12px;color:#1d7a51;background:#e8f6ef;border-radius:10px;padding:7px 10px}
+.mode-hw .hw-only-note{display:block}
+
+/* pause */
+.paused .wave,.paused .drip,.paused .flow-ind svg,.paused .rhythm .dot,.paused .contour,.paused .ecg svg,.paused .heart,.paused .ring{animation-play-state:paused!important}
+.paused-banner{display:none;font-size:12px;font-weight:600;color:#9a5f0a;background:#fff3df;border-radius:10px;padding:5px 10px}
+.paused .paused-banner{display:inline-block}
+
+@keyframes wave{50%{transform:translateX(6px) rotate(3deg)}}
+@keyframes drip{0%{opacity:0;transform:translateY(0)}20%{opacity:1}100%{opacity:0;transform:translateY(16px)}}
+@keyframes flow{50%{transform:translateX(3px)}}
+@keyframes beat{0%{transform:scale(1)}25%{transform:scale(1.14)}100%{transform:scale(1)}}
+@keyframes ripple{0%{transform:scale(.92);opacity:1}100%{transform:scale(1.1);opacity:.25}}
+@keyframes rhythm{to{left:calc(100% - 18px)}}
+@keyframes contour{0%{transform:scale(.6);opacity:.7}100%{transform:scale(calc(1.4 + var(--sev,0)));opacity:0}}
+@keyframes segdrop{to{transform:translateY(8px);opacity:.06}}
+@keyframes scroll{to{transform:translateX(-50%)}}
+@keyframes pop{0%{transform:scale(.6)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
+
+@media (max-width:1250px){.workspace{grid-template-columns:minmax(0,1fr) 210px}.reading{font-size:36px}.health-value{font-size:48px}.ctl-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.token{width:32px;height:32px}.token svg{width:16px;height:16px}}
+@media (max-width:1020px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.workspace{grid-template-columns:1fr}.rewards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}.tools{grid-column:1/-1}}
+@media (max-width:700px){.app{padding:12px 16px}.grid{grid-template-columns:1fr}.health{grid-template-columns:1fr auto;gap:12px;padding:16px}.health-meter{grid-column:1/-1}.health-value{border:0;padding:0;font-size:42px}.health-title{font-size:19px}.health-title svg{width:34px;height:34px}.top-meta{gap:10px;font-size:15px}.top-meta .sep{display:none}.rewards{grid-template-columns:1fr}.vitals{flex-wrap:wrap}.ecg,.ecg-t{display:none}.vital{border:0;padding-left:0}.ctl-grid{grid-template-columns:1fr 1fr}.brand small{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="heartGradient" x2="0" y2="1"><stop stop-color="#39b5ff"/><stop offset="1" stop-color="#0084e9"/></linearGradient>
+<linearGradient id="shieldGradient" x2="1" y2="1"><stop stop-color="#52bfff"/><stop offset="1" stop-color="#0878d9"/></linearGradient>
+<linearGradient id="penGradient"><stop stop-color="#d1e6f7"/><stop offset=".4" stop-color="#fff"/><stop offset="1" stop-color="#9ebdd6"/></linearGradient>
+<symbol id="heartIcon" viewBox="0 0 64 60"><path d="M32 54 9 32C-6 17 13-4 27 9l5 5 5-5C51-4 70 17 55 32Z"/></symbol>
+<path id="ecgLine" d="M0 25h17l6-3 7 4 7-3 7-19 7 31 6-13 6-1 7 4h22l6-3 7 4 7-3 7-19 7 31 6-13 6-1 7 4h22l6-3 7 4 7-3 7-19 7 31 6-13 6-1 7 4h22l6-3 7 4 7-3 7-19 7 31 6-13 6-1 7 4h22l6-3 7 4 7-3 7-19 7 31 6-13 6-1 7 4h22l6-3 7 4 7-3 7-19 7 31 6-13 6-1 7 4h22"/>
+<symbol id="shield" viewBox="0 0 72 78"><path d="M36 3Q22 12 6 13v29q2 17 30 31 28-14 30-31V13Q50 12 36 3Z" fill="#f8fcff" stroke="#a2bbd2" stroke-width="1.4"/><path d="M36 10q-12 8-23 9v22q1 14 23 25 22-11 23-25V19q-11-1-23-9Z" fill="url(#shieldGradient)" stroke="#0879d2" stroke-width="2"/></symbol>
+<symbol id="i-cpr" viewBox="0 0 24 24"><path d="M12 20 4.5 12.8C1 9.3 5.5 3.5 9.5 6.8L12 9l2.5-2.2c4-3.3 8.5 2.5 5 6Z"/></symbol>
+<symbol id="i-blood" viewBox="0 0 24 24"><path d="M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z"/></symbol>
+<symbol id="i-fluid" viewBox="0 0 24 24"><path d="M8 3h8M9 3v2m6-2v2M6.5 5h11a1.5 1.5 0 0 1 1.5 1.5V16a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6.5A1.5 1.5 0 0 1 6.5 5ZM12 19v3M5 12h14"/></symbol>
+<symbol id="i-epi" viewBox="0 0 24 24"><path d="m14 4 6 6M16 6l-9 9-3 1 1-3 9-9M8 13l3 3M4 20l2-2"/></symbol>
+<symbol id="i-splinter" viewBox="0 0 24 24"><path d="M5 20 18 5M8 20l11-13M4 9l5 5"/></symbol>
+<symbol id="i-wound" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="4" transform="rotate(-30 12 12)"/><path d="M10 11h.01M14 13h.01M12 10h.01M12 14h.01"/></symbol>
+</defs></svg>
+
+<main class="app" id="app">
+<header class="top">
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 1h8v10h10v10H20v10h-9V21H1V11h10V1Z"/></svg>Dr. H3-A1TH <small>Rescue</small></div>
+  <div class="top-meta">
+    <span id="conn" class="conn">connecting…</span>
+    <span class="paused-banner" id="pausedBanner">Paused · readings shown, not scored</span>
+    <span class="level" id="level">Level 1</span>
+    <span class="sep" aria-hidden="true"></span>
+    <span title="Points"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v12c0 4 16 4 16 0V5M4 11c0 4 16 4 16 0"/></svg><span id="points">0</span> <small style="font-size:.65em;font-weight:500">pts</small></span>
+    <span class="sep" aria-hidden="true"></span>
+    <span class="clock" id="clockWrap" title="Time left"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/></svg><span id="clock">04:00</span></span>
+    <button class="pause" id="pauseBtn" aria-label="Pause game" aria-pressed="false">Ⅱ</button>
+  </div>
+</header>
+
+<section class="health" id="health" aria-label="Patient health">
+  <div class="health-title"><svg aria-hidden="true"><use href="#heartIcon"/></svg>Patient health</div>
+  <div class="health-value"><span id="healthNum">60</span><small> / 100</small></div>
+  <div class="health-meter">
+    <div class="track" id="healthBar" role="progressbar" aria-label="Patient health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60"><div class="track-fill" id="healthFill"></div></div>
+    <div class="health-ticks"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+    <div class="health-sub"><span id="healthState">Waiting to start</span><span id="drainText" class="drain"></span></div>
+  </div>
+</section>
+
+<div class="workspace">
+<div>
+<div class="grid" id="grid">
+
+<!-- Fluid level -->
+<section class="card fluid" id="card-fluids" aria-labelledby="h-fluid">
+  <div class="card-head"><h2 id="h-fluid"><svg class="ico"><use href="#i-fluid"/></svg>Fluid level</h2><span class="pill grey" id="fluidPill">—</span></div>
+  <div class="card-body" id="fluidBody">
+    <div>
+      <div class="reading"><span id="fluidNum">--</span><small>%</small></div>
+      <div class="label" id="fluidTarget">Target 55–75%</div>
+      <div class="flow-ind"><svg viewBox="0 0 30 20" aria-hidden="true"><path d="M1 6Q7 0 15 6t14 0M1 14q6-6 14 0t14 0"/></svg><span id="flowText">No flow</span></div>
+      <div class="p-hold" style="max-width:120px;margin-top:10px" aria-hidden="true"><i id="fluidHold"></i></div>
+    </div>
+    <div class="iv" role="img" id="ivImg" aria-label="IV bag">
+      <div class="iv-neck"></div>
+      <div class="iv-bag"><div class="iv-inside">
+        <div class="band" id="fluidBand"></div>
+        <div class="water" id="fluidFill"><div class="wave"></div></div>
+        <div class="threshold" id="fluidMin"><span id="fluidMinLabel">MIN 40%</span></div>
+      </div></div>
+      <div class="iv-outlet"></div><i class="drip"></i><i class="drip"></i>
+    </div>
+  </div>
+  <div class="signal-banner">No signal</div>
+  <div class="foot"><span id="fluidFoot">Knob position</span><span class="tag">measured</span></div>
+</section>
+
+<!-- Blood loss -->
+<section class="card blood" id="card-wound" aria-labelledby="h-blood">
+  <div class="card-head"><h2 id="h-blood"><svg class="ico" style="stroke:#d0474e"><use href="#i-blood"/></svg>Blood loss</h2><span class="pill grey" id="bloodPill">—</span></div>
+  <div class="card-body">
+    <div style="min-width:0;flex:1">
+      <div class="label">Remaining volume</div>
+      <div class="reading"><span id="bloodRemain">--</span><small> mL</small></div>
+      <div class="lost-line">Lost <b id="bloodLost">--</b> mL</div>
+      <div class="pressure" id="pressureBox">
+        <div class="p-ring" id="pRing"><span id="pPct">0%</span></div>
+        <div class="p-text" style="flex:1;min-width:0"><b id="pState">No pressure</b><span id="pRate">Bleeding</span>
+          <div class="p-hold" aria-hidden="true"><i id="pHold"></i></div></div>
+      </div>
+    </div>
+    <div class="blood-meter" role="img" aria-label="Blood volume, 20 mL segments">
+      <div class="tube"><div class="tube-inner" id="segs"></div></div>
+      <div class="scale"><span>1000</span><span>750</span><span>500</span><span>250</span><span>0</span></div>
+    </div>
+  </div>
+  <div class="signal-banner">No signal</div>
+  <div class="foot"><span>Pressure = gauze proximity sensor</span><span class="tag sim">volume simulated</span></div>
+</section>
+
+<!-- CPR -->
+<section class="card cpr idle" id="card-cpr" aria-labelledby="h-cpr">
+  <div class="card-head"><h2 id="h-cpr"><svg class="ico" style="stroke:#d0474e"><use href="#i-cpr"/></svg>CPR</h2><span class="pill grey" id="cprPill">No compressions</span></div>
+  <div class="card-body">
+    <div class="heart-wrap" id="heartWrap"><i class="ring"></i><i class="ring"></i><svg class="heart" viewBox="0 0 64 60" aria-hidden="true"><use href="#heartIcon"/></svg></div>
+    <div style="flex:1;min-width:0">
+      <div class="label">Compression pace</div>
+      <div class="reading"><span id="paceNum">--</span><small> /min</small></div>
+      <div class="pace-meter" role="img" id="paceMeter" aria-label="Pace status"><span class="z1"></span><span class="z2"></span><span class="z3"></span><span class="z4"></span><span class="z5"></span><i class="pace-marker" id="paceMarker"></i></div>
+      <div class="pace-labels"><span>Too slow</span><span>Good</span><span>Too fast</span></div>
+      <div class="rhythm" aria-hidden="true"><i class="dot" id="rhythmDot"></i></div>
+      <div class="cpr-guide" id="cprGuide">No compressions</div>
+    </div>
+  </div>
+  <div class="signal-banner">No signal</div>
+  <div class="foot"><span id="cprCount">Good compressions 0 / 15</span><span class="tag">pace measured</span></div>
+</section>
+
+<!-- EpiPen -->
+<section class="card epi" id="card-epipen" aria-labelledby="h-epi">
+  <div class="card-head"><h2 id="h-epi"><svg class="ico"><use href="#i-epi"/></svg>EpiPen</h2><span class="pill grey" id="epiPill">No contact</span></div>
+  <div class="card-body">
+    <div class="epi-pad" id="epiPad" role="group" aria-label="EpiPen orientation. In demo mode drag to tilt, or use the X and Y sliders in Sensor controls.">
+      <svg viewBox="0 0 210 180">
+        <path d="M14 154 116 171 198 129 100 111Z" fill="#e6f4ff" stroke="#d3e9fb"/>
+        <g stroke="#c6e4fa" stroke-width=".6"><path d="m38 143 102 16M61 132l102 16M83 121l102 16M39 158l82-43M65 162l82-43M91 167l82-43M117 171l81-43"/></g>
+        <g stroke="#3f84ba" fill="none" stroke-width="1.3"><path d="M30 150V40m0 110h170"/><path d="m26 47 4-7 4 7M193 146l7 4-7 4" fill="#3f84ba"/></g>
+        <text x="16" y="38" font-size="12" font-weight="600" fill="#315f88">Y</text><text x="200" y="164" font-size="12" font-weight="600" fill="#315f88">X</text>
+        <path class="cone" id="cone" d="M122 140 104 22h36Z" fill="#22a06b14" stroke="#22a06b88" stroke-dasharray="3 3"/>
+        <path d="M122 143V18" stroke="#22a06b" stroke-width="1.2" stroke-dasharray="4 4"/>
+        <ellipse cx="122" cy="143" rx="21" ry="7" id="contactShadow" fill="#80b7de" opacity=".22"/>
+        <g class="pen" id="pen"><path d="m109 34 12-7 18 6-12 8Z" fill="#67c9ff" stroke="#238acb"/><path d="m109 34 18 7v17l-18-7Z" fill="#249fee" stroke="#2187c3"/><path d="m127 41 12-8v17l-12 8Z" fill="#0081cf" stroke="#0876bc"/><path d="m109 51 18 7v64l-18-7Z" fill="url(#penGradient)" stroke="#89a8bf"/><path d="m127 58 12-8v64l-12 8Z" fill="#adcadf" stroke="#89a8bf"/><path d="m117 68 5 2v35l-5-2Z" fill="#bdcfde" stroke="#9eb7cb"/><path d="m109 115 18 7 12-8v13l-12 8-18-7Z" fill="#188fe0" stroke="#0876bc"/><path d="m116 131 11 4 7-4-10 13Z" fill="#1475ae"/><path d="M124 143v5" stroke="#52758d" stroke-width="1.5"/></g>
+      </svg>
+    </div>
+    <div class="epi-data">
+      <div class="coords"><span>Tilt <b id="epiTilt">--</b></span><span>X <b id="epiX">--</b></span><span>Y <b id="epiY">--</b></span></div>
+      <div class="hold-ring" id="holdRing" role="progressbar" aria-label="EpiPen hold" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0">
+        <svg viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="32"/><circle class="prog" id="holdProg" cx="38" cy="38" r="32"/></svg>
+        <div class="hold-num"><span><span id="holdNum">0</span><small> / <span id="holdTarget">3</span> s</small></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="signal-banner">No signal</div>
+  <div class="foot"><span id="epiFoot">Within 20° of vertical + contact</span><span class="tag" id="epiTag">measured</span></div>
+</section>
+
+<!-- Wound care -->
+<section class="card wound" id="card-severity" aria-labelledby="h-wound">
+  <div class="card-head"><h2 id="h-wound"><svg class="ico" style="stroke:#c86a52"><use href="#i-wound"/></svg>Wound care</h2><span class="pill grey" id="woundPill">—</span></div>
+  <div class="card-body">
+    <div class="skin-visual" id="woundVisual"><div class="skin"><div class="redness" id="redness"></div><i class="contour"></i><i class="contour"></i><i class="contour"></i><div class="cut" id="cut"></div></div></div>
+    <div style="flex:1;min-width:0">
+      <div class="sev-row"><span>Severity</span><b id="sevNum">--</b></div>
+      <div class="sev-bar" role="progressbar" id="sevBar" aria-label="Wound severity" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="sevFill"></i></div>
+      <div class="trend" id="sevTrend">—</div>
+    </div>
+  </div>
+  <div class="foot"><span>Pressure and splinter removal lower it</span><span class="tag sim">simulated</span></div>
+</section>
+
+<!-- Splinter -->
+<section class="card splinter" id="card-splinter" aria-labelledby="h-spl">
+  <div class="card-head"><h2 id="h-spl"><svg class="ico"><use href="#i-splinter"/></svg>Splinter removal</h2><span class="pill red" id="splPill"><i></i>Detected</span></div>
+  <div class="card-body">
+    <div class="skin-visual" id="splVisual"><div class="skin" style="width:124px;height:96px"><div class="redness" style="opacity:.3"></div><div class="shard"></div></div>
+      <svg class="tweezer" viewBox="0 0 100 110" aria-hidden="true"><path d="M32 100 77 11q8-9 12-5 5 4-2 12L32 100Z"/><path d="m32 100 42-78M32 100l48-65 7-17" fill="none"/></svg></div>
+    <div style="flex:1;min-width:0">
+      <div class="label">Skin touches</div>
+      <div class="reading" style="font-size:34px"><span id="touchNum">0</span></div>
+      <div class="trend" id="splText">Highlighted: splinter in the skin</div>
+    </div>
+  </div>
+  <div class="signal-banner">No signal</div>
+  <div class="foot"><span>Touch pads 7/10 · removal confirmed by operator</span><span class="tag">measured</span></div>
+</section>
+
+</div>
+
+<section class="vitals" aria-label="Simulated patient vitals">
+  <span class="ecg-t">ECG</span>
+  <div class="ecg" aria-hidden="true"><svg viewBox="0 0 934 40" preserveAspectRatio="none"><use href="#ecgLine"/><use href="#ecgLine" x="467"/></svg></div>
+  <div class="vital hr"><div><div class="vl">HR</div><strong id="vHr">--</strong><small>bpm</small></div></div>
+  <div class="vital"><div><div class="vl">SpO₂</div><strong id="vSpo2">--</strong><small>%</small></div></div>
+  <div class="vital"><div><div class="vl">BP</div><strong id="vBp">--</strong><small>mmHg</small></div></div>
+  <span class="tag sim">simulated vitals</span>
+</section>
+</div>
+
+<aside class="rewards" aria-label="Rescue rewards">
+  <div>
+    <h3>Rescue progress</h3>
+    <div class="tokens" id="tokens"></div>
+    <div class="token-count"><span id="tokenCount">0</span> / 5 tokens</div>
+  </div>
+  <div>
+    <h3>Badges</h3>
+    <div class="badges" id="badges"></div>
+  </div>
+  <div>
+    <div class="xp-read"><b id="xpNum">0</b> / <span id="xpMax">400</span> XP</div>
+    <div class="xp-track" role="progressbar" id="xpBar" aria-label="Experience to next level" aria-valuemin="0" aria-valuemax="400" aria-valuenow="0"><i id="xpFill"></i></div>
+  </div>
+  <div class="feed" id="feed" role="status" aria-live="polite">Treat every condition. They all count at once.</div>
+  <div class="hint-box" id="hintBox" hidden></div>
+  <div class="tools">
+    <button class="hint-btn" id="hintBtn" aria-expanded="false" aria-controls="hintBox"><svg viewBox="0 0 22 28" aria-hidden="true"><path d="M6 18C-2 12 2 2 11 2s13 10 5 16l-1 4H7ZM7 25h8M8 22h6"/></svg>Hint</button>
+    <button class="snd" id="soundBtn" aria-label="Turn feedback sound on" aria-pressed="false"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4 11h5l7-6v20l-7-6H4ZM21 10q5 5 0 10M24 6q9 9 0 18"/><path id="soundSlash" d="m4 27 23-23" stroke="#87a1b9"/></svg></button>
+  </div>
+</aside>
+</div>
+
+<div class="under">
+  <div class="subtitle" id="subtitle" aria-live="polite"></div>
+  <span id="modeNote"></span>
+</div>
+<div class="outcome" id="outcome" role="status"></div>
+
+<details class="controls" id="controls">
+  <summary>Sensor controls · game</summary>
+  <div class="ctl-top">
+    <span>Mode</span>
+    <div class="seg-switch" role="group" aria-label="Sensor mode"><button id="modeDemo" aria-pressed="true">Demo</button><button id="modeHw" aria-pressed="false">Hardware</button></div>
+    <button id="startBtn">▶ Start game</button><button id="resetBtn">■ Stop / reset</button>
+    <span class="hw-only-note">Hardware mode: only the Pi sensors and the operator buttons change the game.</span>
+  </div>
+  <div class="ctl-grid">
+    <div class="ctl"><h4>CPR</h4>
+      <div class="row"><button class="demo" id="cPress">Compress <small>(Space)</small></button></div>
+      <label><span>Auto pace <output id="cAutoOut">off</output></span><input class="demo" id="cAuto" type="range" min="0" max="160" step="5" value="0"></label></div>
+    <div class="ctl"><h4>Bleeding pressure</h4>
+      <label><span>Proximity <output id="wProxOut">0</output></span><input class="demo" id="wProx" type="range" min="0" max="1000" step="10" value="0"></label>
+      <div class="row"><button class="demo" id="wPress">Press gauze</button><button class="demo" id="wLift">Lift</button></div></div>
+    <div class="ctl"><h4>Fluids</h4>
+      <div class="row"><button class="demo" data-turn="-1">− knob</button><button class="demo" data-turn="1">+ knob</button></div>
+      <label><span>Level <output id="fLvlOut">20%</output></span><input class="demo" id="fLvl" type="range" min="0" max="100" value="20"></label></div>
+    <div class="ctl"><h4>EpiPen</h4>
+      <label><span>X tilt <output id="eXOut">30°</output></span><input class="demo" id="eX" type="range" min="-60" max="60" value="30"></label>
+      <label><span>Y tilt <output id="eYOut">0°</output></span><input class="demo" id="eY" type="range" min="-60" max="60" value="0"></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input id="eContact" type="checkbox"> Contact <span class="op">(operator)</span></label></div>
+    <div class="ctl"><h4>Splinter</h4>
+      <div class="row"><button class="demo" id="sTouch">Touch skin</button></div>
+      <div class="row"><button id="sRemoved">Splinter removed <span class="op">(operator)</span></button></div></div>
+  </div>
+  <p class="note">Thresholds, rates, hold times and scoring are illustrative game settings in config.json (game.patient, game.condition_drain_per_s, challenges.*). Values marked “simulated” are not measured by any sensor.</p>
+</details>
+</main>
+
+<script>
+"use strict";
+/* ============================================================== config (defaults = config.json) */
+const DEFAULT_CFG = {
+  game: { max_session_seconds: 240, debrief_reserve_seconds: 14, start_health: 60, max_health: 100,
+    success_bonus: 12, mistake_penalty: 3, mistake_cooldown_seconds: 4, hint_after_seconds: [15, 30, 45],
+    mood_thresholds: { concerned: 60, urgent: 30 },
+    condition_drain_per_s: { cpr: .10, bleeding_per_ml_s: .012, fluids_low: .06, epipen: .06, severity_at_100: .10 },
+    patient: { blood_total_ml: 1000, blood_lost_start_ml: 150, blood_step_ml: 20, bleed_ml_s: 5, bleed_ml_s_partial: 2.5,
+      bleed_ml_s_pressed: .8, pressure_partial_prox: 150, pressure_hysteresis_prox: 25, pressure_full_scale_prox: 600,
+      fluid_min_level: 40, severity_start: 35, severity_up_bleeding_per_s: .35, severity_up_splinter_per_s: .15,
+      severity_down_pressure_per_s: 1.2, severity_down_treated_per_s: .6, severity_drop_on_splinter: 15 },
+    rewards: { points_per_token: 100, points_per_badge: 50, points_per_level: 400 } },
+  challenges: {
+    cpr: { target_compressions: 15, good_interval_min_s: .46, good_interval_max_s: .66, bad_streak_for_mistake: 4 },
+    wound: { hold_seconds: 5, prox_covered_above: 300, release_grace_s: .4, early_release_mistake_after_s: 1 },
+    fluids: { start_level: 20, green_min: 55, green_max: 75, overfill_above: 90, hold_seconds: 3, level_per_encoder_step: 2.5 },
+    epipen: { max_angle_from_vertical_deg: 20, hold_seconds: 3 },
+  },
+  ui: { stale_stream_s: 2.5, stale_pi_s: 5, cpr_idle_s: 2.5, cpr_okay_margin_bpm: 15 },
+};
+let CFG = structuredClone(DEFAULT_CFG);
+const CONDS = ["cpr", "wound", "fluids", "epipen", "splinter"];
+const NAMES = { cpr: "CPR", wound: "Bleeding", fluids: "Fluids", epipen: "EpiPen", splinter: "Splinter" };
+const CARD = { cpr: "card-cpr", wound: "card-wound", fluids: "card-fluids", epipen: "card-epipen", splinter: "card-splinter" };
+const ICON = { cpr: "i-cpr", wound: "i-blood", fluids: "i-fluid", epipen: "i-epi", splinter: "i-splinter" };
+const BADGES = { first_response: ["First response", "M31 25h10v10h10v10H41v10H31V45H21V35h10Z", "fill"],
+  steady_hands: ["Steady hands", "m24 43 7 7 18-20", "stroke"], perfect_rhythm: ["Perfect rhythm", "M18 42h8l4-10 6 18 5-14 3 6h10", "stroke"],
+  gentle_touch: ["Gentle touch", "M24 50 48 26M30 50l20-20M22 36l10 10", "stroke"] };
+const HINTS = { cpr: "CPR: push the heart about two times every second. Follow Dr. H3's head bobs.",
+  wound: "Bleeding: cover the wound with the gauze and keep pressing for five seconds.",
+  fluids: "Fluids: turn the knob until the bag is in the green zone, then hold it there.",
+  epipen: "EpiPen: hold it straight, within the green cone, while it touches the thigh.",
+  splinter: "Splinter: aim for the middle with the tweezers. Don't touch the skin around it." };
+const $ = (id) => document.getElementById(id);
+const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const merge = (a, b) => { for (const k in b) { if (b[k] && typeof b[k] === "object" && !Array.isArray(b[k]) && a[k]) merge(a[k], b[k]); else a[k] = b[k]; } return a; };
+
+/* ============================================================== 2a. offline game model (no server) */
+// The same rules as game/engine.py + game/challenges.py, used only when the page has no server.
+class LocalGame {
+  constructor() { this.reset(); }
+  reset() {
+    const g = CFG.game, p = g.patient;
+    Object.assign(this, { phase: "IDLE", paused: false, health: g.start_health, tokens: 0, points: 0, completed: [], badges: [],
+      elapsed: 0, mistakes: 0, mistakesBy: {}, lastMistake: -1e9, outcome: null, station: null,
+      bloodLost: p.blood_lost_start_ml, bloodAcc: 0, bleedState: "none", severity: p.severity_start, sensorMode: "demo",
+      cpr: { good: 0, last: null, bad: 0, done: false }, wound: { prox: 0, covered: false, start: null, unc: null, held: 0, done: false },
+      fluids: { level: CFG.challenges.fluids.start_level, gStart: null, held: 0, over: false, done: false, turnT: -1e9 },
+      epipen: { angle: 90, x: null, y: null, contact: false, since: null, held: 0, flagged: false, done: false },
+      splinter: { touches: 0, touching: false, done: false }, presses: [] });
+  }
+  start() { this.reset(); this.phase = "ACTIVE"; }
+  now() { return performance.now() / 1000; }
+  resolved(c) { return this.completed.includes(c); }
+  ingest(e) {
+    const t = this.now(), c = CFG.challenges, st = e.station;
+    // observe: live readouts
+    if (st === "wound" && e.type === "reading") { this.wound.prox = +e.prox || 0; this.wound.covered = "covered" in e ? !!e.covered : this.wound.prox >= c.wound.prox_covered_above; }
+    if (st === "fluids") { const f = this.fluids; if (e.type === "turn") f.level += (+e.delta || 0) * c.fluids.level_per_encoder_step; if (e.type === "level") f.level = +e.value; f.level = clamp(f.level, 0, 100); f.turnT = t; }
+    if (st === "epipen" && e.type === "imu") { Object.assign(this.epipen, { angle: +e.angle_deg, x: e.x_deg ?? null, y: e.y_deg ?? null }); }
+    if (st === "epipen" && e.type === "administer") this.epipen.contact = !!e.on;
+    if (st === "splinter" && e.pad === "edge") this.splinter.touching = e.type === "touch";
+    if (st === "cpr" && e.type === "press") this.presses = [...this.presses.filter((x) => t - x < 10), t];
+    if (this.phase !== "ACTIVE" || this.paused || !(st in this) || this[st].done) return;
+    this.focus(st);
+    if (st === "cpr" && e.type === "press") {
+      const s = this.cpr;
+      if (s.last !== null) { const dt = t - s.last; if (dt > .15 && dt < 3) {
+        if (dt >= c.cpr.good_interval_min_s && dt <= c.cpr.good_interval_max_s) { s.good++; s.bad = 0; }
+        else if (++s.bad >= c.cpr.bad_streak_for_mistake) { s.bad = 0; this.mistake("cpr"); } } }
+      s.last = t; if (s.good >= c.cpr.target_compressions) this.success("cpr");
+    }
+    if (st === "fluids" && e.type !== "turn" && e.type !== "level") return;
+    if (st === "splinter") { if (e.type === "touch" && e.pad === "edge") { this.splinter.touches++; this.mistake("splinter"); } if (e.type === "removed") this.success("splinter"); }
+  }
+  focus(st) { this.station = st; }
+  mistake(st) { const g = CFG.game; if (this.elapsed - this.lastMistake < g.mistake_cooldown_seconds) return;
+    this.lastMistake = this.elapsed; this.mistakes++; this.mistakesBy[st] = (this.mistakesBy[st] || 0) + 1; this.health = clamp(this.health - g.mistake_penalty, 0, 100); }
+  success(st) {
+    if (this.resolved(st)) return; const g = CFG.game, r = g.rewards;
+    this[st].done = true; this.completed.push(st); this.tokens++; this.points += r.points_per_token;
+    if (st === "splinter") this.severity = Math.max(0, this.severity - g.patient.severity_drop_on_splinter);
+    this.health = clamp(this.health + g.success_bonus, 0, g.max_health);
+    const nb = []; if (this.tokens === 1) nb.push("first_response");
+    if (st === "epipen" && !this.mistakesBy.epipen) nb.push("steady_hands"); if (st === "cpr" && !this.mistakesBy.cpr) nb.push("perfect_rhythm");
+    if (st === "splinter" && !this.mistakesBy.splinter) nb.push("gentle_touch");
+    for (const b of nb) if (!this.badges.includes(b)) { this.badges.push(b); this.points += r.points_per_badge; }
+  }
+  bleedRate() { const p = CFG.game.patient; if (this.resolved("wound")) return 0; return this.bleedState === "full" ? p.bleed_ml_s_pressed : this.bleedState === "partial" ? p.bleed_ml_s_partial : p.bleed_ml_s; }
+  drains() { const d = CFG.game.condition_drain_per_s, o = {};
+    if (!this.resolved("cpr")) o.cpr = d.cpr; if (!this.resolved("wound")) o.wound = d.bleeding_per_ml_s * this.bleedRate();
+    if (!this.resolved("fluids") && this.fluids.level < CFG.game.patient.fluid_min_level) o.fluids = d.fluids_low;
+    if (!this.resolved("epipen")) o.epipen = d.epipen; o.severity = d.severity_at_100 * this.severity / 100; return o; }
+  tick(dt) {
+    if (this.phase !== "ACTIVE" || this.paused) return;
+    const g = CFG.game, p = g.patient, c = CFG.challenges, t = this.now();
+    this.elapsed += dt;
+    const w = this.wound, part = p.pressure_partial_prox, band = p.pressure_hysteresis_prox;
+    this.bleedState = w.covered ? "full" : w.prox >= part + (this.bleedState === "none" ? 0 : -band) ? "partial" : "none";
+    this.bloodAcc += this.bleedRate() * dt; while (this.bloodAcc >= p.blood_step_ml) { this.bloodAcc -= p.blood_step_ml; this.bloodLost = Math.min(p.blood_total_ml, this.bloodLost + p.blood_step_ml); }
+    let s = this.severity; if (!this.resolved("wound")) s += p.severity_up_bleeding_per_s * dt; if (!this.resolved("splinter")) s += p.severity_up_splinter_per_s * dt;
+    if (this.bleedState !== "none") s -= p.severity_down_pressure_per_s * dt; if (this.resolved("wound") && this.resolved("splinter")) s -= p.severity_down_treated_per_s * dt;
+    this.severity = clamp(s, 0, 100);
+    this.health = clamp(this.health - Object.values(this.drains()).reduce((a, b) => a + b, 0) * dt, 0, g.max_health);
+    // wound hold (with flicker grace)
+    if (!w.done) { if (w.covered) { w.unc = null; if (w.start === null) { w.start = t; this.focus("wound"); } w.held = t - w.start; if (w.held >= c.wound.hold_seconds) this.success("wound"); }
+      else if (w.start !== null) { if (w.unc === null) w.unc = t; if (t - w.unc >= c.wound.release_grace_s) { if (t - w.start >= c.wound.early_release_mistake_after_s) this.mistake("wound"); w.start = null; w.unc = null; w.held = 0; } } }
+    const f = this.fluids; if (!f.done) { if (f.level > c.fluids.overfill_above) { if (!f.over) { f.over = true; this.mistake("fluids"); } } else if (f.level < c.fluids.overfill_above - 5) f.over = false;
+      if (f.level >= c.fluids.green_min && f.level <= c.fluids.green_max) { f.gStart ??= t; f.held = t - f.gStart; if (f.held >= c.fluids.hold_seconds) this.success("fluids"); } else { f.gStart = null; f.held = 0; } }
+    const e = this.epipen; if (!e.done) { const straight = Math.abs(e.angle) <= c.epipen.max_angle_from_vertical_deg;
+      if (e.contact && straight) { e.since ??= t; e.flagged = false; e.held = t - e.since; if (e.held >= c.epipen.hold_seconds) this.success("epipen"); }
+      else { if (e.contact && !straight && !e.flagged) { e.flagged = true; this.mistake("epipen"); } e.since = null; e.held = 0; } }
+    if (this.health <= 0) return this.end("lose");
+    if (this.completed.length === 5) return this.end("win");
+    if (this.elapsed >= g.max_session_seconds - g.debrief_reserve_seconds) this.end("timeup");
+  }
+  end(o) { this.outcome = o; this.phase = "END"; }
+  snapshot() { // same shape as the server snapshot (only the fields the page uses)
+    const g = CFG.game, p = g.patient, c = CFG.challenges, h = this.health, t = this.now();
+    return { phase: this.phase, paused: this.paused, health: h, tokens: this.tokens, completed: [...this.completed], badges: [...this.badges],
+      points: this.points, level: 1 + Math.floor(this.points / g.rewards.points_per_level), points_per_level: g.rewards.points_per_level,
+      time_left: Math.max(0, g.max_session_seconds - this.elapsed), outcome: this.outcome, station: this.station, sensor_mode: this.sensorMode,
+      subtitle: "", vitals: { hr: h <= 0 ? 0 : Math.round(150 - h * .7), spo2: h <= 0 ? 0 : Math.round(80 + h * .19), bp: `${Math.round(70 + h * .5)}/${Math.round(30 + h * .5)}` },
+      patient: { drains: this.phase === "ACTIVE" ? this.drains() : {}, blood_total: p.blood_total_ml, blood_lost: this.bloodLost, blood_remaining: p.blood_total_ml - this.bloodLost,
+        bleed_rate: this.bleedRate(), bleed_state: this.bleedState, pressure_pct: clamp(this.wound.prox / p.pressure_full_scale_prox * 100, 0, 100) | 0,
+        bleeding_controlled: this.resolved("wound"), severity: this.severity, splinter_present: !this.resolved("splinter"),
+        fluid_level: this.fluids.level, fluid_min: p.fluid_min_level, fluid_flow: t - this.fluids.turnT < 1.5, cpr_presses_ago: this.presses.map((x) => t - x) },
+      station_display: { cpr: { good: this.cpr.good, target: c.cpr.target_compressions },
+        wound: { prox: this.wound.prox, covered: this.wound.covered, held: this.wound.held, target: c.wound.hold_seconds },
+        fluids: { level: this.fluids.level, green_min: c.fluids.green_min, green_max: c.fluids.green_max, held: this.fluids.held, target: c.fluids.hold_seconds },
+        epipen: { angle: this.epipen.angle, x: this.epipen.x, y: this.epipen.y, contact: this.epipen.contact, held: this.epipen.held, target: c.epipen.hold_seconds, max_angle: c.epipen.max_angle_from_vertical_deg },
+        splinter: { edge_touches: this.splinter.touches, touching: this.splinter.touching, removed: this.splinter.done } },
+      station_age: {}, sensor_sources: {}, robot: { connected: false } };
+  }
+}
+
+/* ============================================================== 2b. connection to the game server */
+const Live = {
+  ws: null, online: false, snap: null, offline: location.protocol === "file:", local: null,
+  connect() {
+    if (this.offline) { this.local = new LocalGame(); return; }
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/dashboard`);
+    this.ws = ws;
+    ws.onopen = () => { this.online = true; };
+    ws.onclose = () => { this.online = false; setTimeout(() => this.connect(), 1000); };
+    ws.onmessage = (m) => onServerMessage(JSON.parse(m.data));
+  },
+  send(obj) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(obj)); },
+  cmd(name, args = {}) {
+    if (this.local) return localCmd(name, args);
+    this.send({ cmd: name, args });
+  },
+};
+function localCmd(name, args) {
+  const L = Live.local;
+  if (name === "start") L.start(); else if (name === "reset") L.reset();
+  else if (name === "toggle_pause") L.paused = !L.paused;
+  else if (name === "sensor_mode") L.sensorMode = args.value;
+  else if (name === "epipen_administer") L.ingest({ station: "epipen", type: "administer", on: !!args.on });
+  else if (name === "splinter_removed") L.ingest({ station: "splinter", type: "removed" });
+  else if (name === "hint") {}
+  view.snap = L.snapshot(); render();
+}
+function onServerMessage(m) {
+  if (m.type === "config" && m.config) { merge(CFG, m.config); }
+  else if (m.type === "snapshot") { view.snap = m; render(); }
+  else if (m.type === "say" && m.text) { showSubtitle(m.text); }
+  else if (m.type === "cue" && m.name === "cpr_press") pulseHeart();
+}
+
+/* ============================================================== 1. sensor input interface */
+// One entry point for every sensor event. Demo controls, a hardware bridge or the console all use it.
+function ingest(evt, source = "virtual") {
+  if (!evt || !evt.station) return false;
+  const operator = (evt.station === "epipen" && evt.type === "administer") || (evt.station === "splinter" && evt.type === "removed");
+  if (operator) return Live.cmd(evt.station === "epipen" ? "epipen_administer" : "splinter_removed", { on: evt.on }), true;
+  if (mode() === "hardware" && source === "virtual") return false;      // hardware mode: no simulated changes
+  if (Live.local) { Live.local.ingest(evt); view.snap = Live.local.snapshot(); render(); }
+  else Live.send({ sensor: evt });
+  if (evt.station === "cpr" && evt.type === "press") pulseHeart();
+  return true;
+}
+function update(patch) { // friendly keys -> sensor events
+  const out = [];
+  if (patch.cprPress) out.push({ station: "cpr", type: "press" });
+  if ("pressureProx" in patch) out.push({ station: "wound", type: "reading", prox: +patch.pressureProx,
+    covered: +patch.pressureProx >= CFG.challenges.wound.prox_covered_above });
+  if ("fluidLevel" in patch) out.push({ station: "fluids", type: "level", value: +patch.fluidLevel });
+  if ("fluidTurn" in patch) out.push({ station: "fluids", type: "turn", delta: +patch.fluidTurn });
+  if ("epiX" in patch || "epiY" in patch) { demo.x = patch.epiX ?? demo.x; demo.y = patch.epiY ?? demo.y; out.push(epiEvent()); }
+  if ("epiContact" in patch) out.push({ station: "epipen", type: "administer", on: !!patch.epiContact });
+  if ("splinterTouch" in patch) out.push({ station: "splinter", type: patch.splinterTouch ? "touch" : "release", pad: "edge", electrode: 7 });
+  if (patch.splinterRemoved) out.push({ station: "splinter", type: "removed" });
+  return out.map((e) => ingest(e));
+}
+const demo = { x: 30, y: 0, prox: 0, autoBpm: 0, nextPress: 0, usedEpi: false, usedProx: false };
+function epiEvent() { return { station: "epipen", type: "imu", angle_deg: +Math.hypot(demo.x, demo.y).toFixed(1), x_deg: demo.x, y_deg: demo.y, gyro_dps: 0 }; }
+const mode = () => (view.snap && view.snap.sensor_mode) || "demo";
+window.DrH3 = { ingest: (e) => ingest(e, "external"), update, state: () => structuredClone(viewModel()),
+  setMode: (m) => Live.cmd("sensor_mode", { value: m }), start: () => Live.cmd("start", { players: 4 }),
+  reset: () => Live.cmd("reset"), pause: () => Live.cmd("toggle_pause"), config: () => CFG };
+
+/* ============================================================== 3. view model + rendering */
+const view = { snap: null, shownHealth: null, awarded: new Set(), badgesSeen: new Set(), segsShown: null,
+  sevHist: [], lastPressAbs: 0, presses: [], fluidStatus: "low", cprZone: null, woundStatus: null, first: true };
+
+function viewModel() {
+  const s = view.snap || new LocalGame().snapshot();
+  const now = performance.now() / 1000;
+  const p = s.patient || {}, sd = s.station_display || {};
+  // CPR pace from compression timestamps (seconds ago -> absolute)
+  const presses = (p.cpr_presses_ago || []).map((a) => now - a).sort((a, b) => a - b);
+  const intervals = []; for (let i = 1; i < presses.length; i++) { const d = presses[i] - presses[i - 1]; if (d > .15 && d < 3) intervals.push(d); }
+  const recent = intervals.slice(-6), lastPress = presses.length ? presses[presses.length - 1] : -1e9;
+  const active = now - lastPress < CFG.ui.cpr_idle_s && recent.length >= 1;
+  const bpm = active ? 60 / (recent.reduce((a, b) => a + b, 0) / recent.length) : 0;
+  // signal (hardware mode only): Pi heartbeat for event sensors, stream age for continuous ones
+  const hw = s.sensor_mode === "hardware", src = s.sensor_sources || {}, age = s.station_age || {};
+  const piOk = (src.pi ?? 1e9) < CFG.ui.stale_pi_s;
+  const signal = { cpr: !hw || piOk, fluids: !hw || piOk, splinter: !hw || piOk,
+    wound: !hw || (piOk && (age.wound ?? 1e9) < CFG.ui.stale_stream_s), epipen: !hw || (piOk && (age.epipen ?? 1e9) < CFG.ui.stale_stream_s) };
+  return { s, p, sd, bpm, active, presses, signal, hw, connected: Live.local ? true : Live.online };
+}
+
+function render() {
+  const vm = viewModel(), { s, p, sd } = vm, g = CFG.game;
+  const app = $("app");
+  app.classList.toggle("paused", !!s.paused);
+  app.classList.toggle("mode-hw", vm.hw);
+  // header
+  const c = $("conn");
+  if (Live.local) { c.textContent = "Offline preview"; c.className = "conn"; }
+  else if (!vm.connected) { c.textContent = "Server disconnected"; c.className = "conn off"; }
+  else { c.textContent = vm.hw ? "Live · hardware" : "Live · demo"; c.className = "conn " + (vm.hw ? "hw" : "live"); }
+  $("level").textContent = "Level " + (s.level || 1);
+  $("points").textContent = s.points || 0;
+  const tl = Math.ceil(s.time_left ?? g.max_session_seconds);
+  $("clock").textContent = String(Math.floor(tl / 60)).padStart(2, "0") + ":" + String(tl % 60).padStart(2, "0");
+  $("clockWrap").classList.toggle("low", tl < 30 && s.phase === "ACTIVE");
+  $("pauseBtn").textContent = s.paused ? "▶" : "Ⅱ";
+  $("pauseBtn").setAttribute("aria-pressed", String(!!s.paused));
+  $("pauseBtn").setAttribute("aria-label", s.paused ? "Resume game" : "Pause game");
+  $("pauseBtn").disabled = !["INTRO", "PRACTICE", "STORY", "ACTIVE"].includes(s.phase);
+  $("startBtn").disabled = ["INTRO", "PRACTICE", "STORY", "ACTIVE"].includes(s.phase);
+  $("resetBtn").disabled = s.phase === "IDLE";
+
+  // health
+  const h = s.health ?? g.start_health;
+  $("healthNum").textContent = Math.round(h);
+  $("healthBar").setAttribute("aria-valuenow", Math.round(h));
+  $("healthFill").style.width = h + "%";
+  const th = g.mood_thresholds;
+  $("healthFill").className = "track-fill" + (h < th.urgent ? " urgent" : h < th.concerned ? " caution" : "");
+  $("health").classList.toggle("critical", h < th.urgent && s.phase === "ACTIVE");
+  const untreated = (s.conditions || CONDS).filter((x) => !s.completed.includes(x)).length;
+  const drain = Object.values(p.drains || {}).reduce((a, b) => a + b, 0);
+  $("healthState").innerHTML = { IDLE: "Waiting to start", INTRO: "Dr. H3-A1TH is briefing the team", PRACTICE: "Practice round: try each station", STORY: "Listen to the patient stories", DEBRIEF: s.question_time ? "Question time: say “Hey H3”, then your question" : "Game over", END: "Game over" }[s.phase]
+    || `<b>${untreated}</b> of ${(s.conditions || CONDS).length} conditions untreated`;
+  $("drainText").textContent = s.phase === "ACTIVE" && drain > 0 ? `−${drain.toFixed(2)} health / s` : "";
+
+  // cards
+  renderFluids(vm); renderBlood(vm); renderCpr(vm); renderEpi(vm); renderWound(vm); renderSplinter(vm);
+  for (const k of CONDS) {
+    const card = $(CARD[k]);
+    card.classList.toggle("resolved", s.completed.includes(k));
+    card.classList.toggle("focus", s.phase === "ACTIVE" && s.station === k && !s.completed.includes(k));
+    card.classList.toggle("nosignal", !vm.signal[k]);
+  }
+
+  // vitals (simulated)
+  const v = s.vitals || {};
+  $("vHr").textContent = v.hr || "--"; $("vSpo2").textContent = v.spo2 || "--"; $("vBp").textContent = v.hr ? v.bp : "--";
+  document.querySelector(".ecg svg").style.setProperty("--ecg", (v.hr ? 600 / v.hr : 8) + "s");
+
+  renderRewards(vm);
+  // outcome
+  const o = $("outcome");
+  const msg = { win: "Patient stable. Every condition treated.", lose: "The patient needed more help. Dr. H3-A1TH took over.",
+    timeup: `Time is up. ${s.tokens} of ${(s.conditions || CONDS).length} conditions treated.`, rescue: "Dr. H3-A1TH stepped in to help." }[s.outcome];
+  o.className = "outcome" + (msg && ["DEBRIEF", "END"].includes(s.phase) ? " show " + s.outcome : "");
+  o.textContent = msg || "";
+  if (s.subtitle && s.subtitle !== view.lastSub) showSubtitle(s.subtitle);
+  // demo controls
+  for (const el of document.querySelectorAll(".demo")) el.disabled = vm.hw;
+  $("modeDemo").setAttribute("aria-pressed", String(!vm.hw)); $("modeHw").setAttribute("aria-pressed", String(vm.hw));
+  $("modeNote").textContent = vm.hw ? "Hardware mode · demo controls off" : Live.local ? "Offline preview · same rules as the game server" : "Demo mode · sliders drive the game";
+  if (view.snap) view.first = false;     // rewards already earned before the page opened don't animate
+}
+
+function pill(id, text, tone) { const el = $(id); el.className = "pill " + tone; el.innerHTML = `<i></i>${text}`; }
+
+function renderFluids({ s, p, sd }) {
+  const f = sd.fluids || {}, lvl = p.fluid_level ?? f.level ?? 0, min = p.fluid_min ?? 40, done = s.completed.includes("fluids");
+  $("fluidNum").textContent = Math.round(lvl);
+  $("fluidFill").style.height = lvl + "%";
+  $("fluidMin").style.bottom = min + "%"; $("fluidMinLabel").textContent = `MIN ${min}%`;
+  const gmin = f.green_min ?? 55, gmax = f.green_max ?? 75;
+  $("fluidBand").style.bottom = gmin + "%"; $("fluidBand").style.height = (gmax - gmin) + "%";
+  $("fluidTarget").textContent = `Target ${gmin}–${gmax}%`;
+  // status from the raw level (no smoothing delay), with ±2% hysteresis around the minimum
+  const hy = 2, prev = view.fluidStatus;
+  let st = lvl < min - (prev === "low" ? -hy : hy) ? "low" : lvl > (CFG.challenges.fluids.overfill_above) ? "over" : lvl >= gmin && lvl <= gmax ? "target" : "ok";
+  view.fluidStatus = st;
+  if (done) pill("fluidPill", "Stabilized", "green");
+  else if (st === "low") pill("fluidPill", "Below minimum", "red");
+  else if (st === "over") pill("fluidPill", "Too much", "orange");
+  else if (st === "target") pill("fluidPill", "In target", "blue");
+  else pill("fluidPill", "Above minimum", "blue");
+  const flow = !!p.fluid_flow;
+  $("card-fluids").classList.toggle("flowing", flow && !s.paused);
+  $("flowText").textContent = flow ? "Flow detected" : "No flow";
+  $("fluidHold").style.width = done ? "100%" : clamp((f.held || 0) / (f.target || 3) * 100, 0, 100) + "%";
+  $("ivImg").setAttribute("aria-label", `IV bag ${Math.round(lvl)} percent, minimum ${min} percent`);
+}
+
+function renderBlood({ s, p, sd }) {
+  const total = p.blood_total || 1000, remain = p.blood_remaining ?? total, lost = p.blood_lost ?? 0;
+  $("bloodRemain").textContent = Math.round(remain); $("bloodLost").textContent = Math.round(lost);
+  const step = CFG.game.patient.blood_step_ml, n = Math.round(total / step), keep = Math.round(remain / step);
+  const segs = $("segs");
+  if (segs.children.length !== n) { segs.innerHTML = ""; for (let i = 0; i < n; i++) segs.append(Object.assign(document.createElement("i"), { className: "seg" })); view.segsShown = null; }
+  [...segs.children].forEach((el, i) => {
+    const gone = i >= keep;
+    if (gone && !el.classList.contains("gone") && view.segsShown !== null && !reduceMotion) { el.classList.add("dropping"); setTimeout(() => el.classList.add("gone"), 650); }
+    else el.classList.toggle("gone", gone);
+    if (!gone) el.classList.remove("dropping");
+  });
+  view.segsShown = keep;
+  const controlled = !!p.bleeding_controlled, w = sd.wound || {}, state = p.bleed_state || "none", pct = p.pressure_pct ?? 0;
+  $("pRing").style.setProperty("--p", pct); $("pPct").textContent = pct + "%";
+  const label = { none: "No pressure", partial: "Partial pressure", full: "Pressure on" }[state];
+  $("pState").textContent = controlled ? "Bleeding controlled" : state === "full" ? `Holding ${(w.held || 0).toFixed(1)} / ${w.target || 5} s` : label;
+  $("pRate").textContent = controlled ? "Bleeding stopped" : `Bleeding ${state === "none" ? "" : state === "partial" ? "slowed · " : "slowing · "}−${(+p.bleed_rate || 0).toFixed(1)} mL/s`;
+  $("pHold").style.width = controlled ? "100%" : clamp((w.held || 0) / (w.target || 5) * 100, 0, 100) + "%";
+  if (controlled) pill("bloodPill", "Controlled", "green");
+  else if (state === "none") pill("bloodPill", "Active loss", "red");
+  else pill("bloodPill", state === "partial" ? "Slowing" : "Pressure on", "orange");
+}
+
+function renderCpr(vm) {
+  const { s, sd, bpm, active } = vm, c = CFG.challenges.cpr, done = s.completed.includes("cpr");
+  const lo = 60 / c.good_interval_max_s, hi = 60 / c.good_interval_min_s, m = CFG.ui.cpr_okay_margin_bpm;
+  $("card-cpr").classList.toggle("idle", !active);
+  $("paceNum").textContent = active ? Math.round(bpm) : "--";
+  // zone with hysteresis (3 bpm) so the status does not flicker at a boundary
+  let zone = null;
+  if (active) {
+    const h = view.cprZone === "good" ? 3 : 0;
+    zone = bpm >= lo - h && bpm <= hi + h ? "good" : bpm >= lo - m && bpm <= hi + m ? "okay" : "critical";
+  }
+  view.cprZone = zone;
+  if (done) pill("cprPill", "Heart restarted", "green");
+  else if (!active) pill("cprPill", "No compressions", "grey");
+  else pill("cprPill", { good: "Good pace", okay: "Okay pace", critical: "Critical pace" }[zone], { good: "green", okay: "orange", critical: "red" }[zone]);
+  $("cprGuide").textContent = done && !active ? "Heart restarted · you can stop" : !active ? "No compressions" : zone === "good" ? "Steady rhythm" : bpm < lo ? "Increase pace" : "Reduce pace";
+  $("cprGuide").style.color = !active ? "#6f7f95" : zone === "good" ? "var(--green)" : zone === "okay" ? "var(--orange)" : "var(--red)";
+  // marker across five zones: slow-critical | slow-okay | good | fast-okay | fast-critical
+  let pos = 50;
+  if (active) { const scale = [lo - m - 20, lo - m, lo, hi, hi + m, hi + m + 20], segs = [0, 20, 40, 60, 80, 100];
+    for (let i = 0; i < 5; i++) if (bpm <= scale[i + 1] || i === 4) { pos = segs[i] + clamp((bpm - scale[i]) / (scale[i + 1] - scale[i]), 0, 1) * 20; break; } }
+  $("paceMarker").style.left = clamp(pos, 2, 98) + "%";
+  $("paceMeter").setAttribute("aria-label", active ? `Pace ${Math.round(bpm)} per minute, ${zone}` : "No compressions");
+  $("rhythmDot").style.setProperty("--period", (active ? 60 / bpm : 1) + "s");
+  const d = sd.cpr || {};
+  $("cprCount").textContent = done ? "Compressions complete" : `Good compressions ${d.good || 0} / ${d.target || c.target_compressions}`;
+  // pulse on new compressions seen in the snapshot
+  const last = vm.presses.length ? vm.presses[vm.presses.length - 1] : 0;
+  if (last > view.lastPressAbs + .05 && view.lastPressAbs) pulseHeart();
+  if (last) view.lastPressAbs = Math.max(view.lastPressAbs, last);
+  if (!view.lastPressAbs && last) view.lastPressAbs = last;
+}
+let pulseAt = 0;
+function pulseHeart() {
+  const now = performance.now(); if (now - pulseAt < 120) return; pulseAt = now;
+  const w = $("heartWrap"); w.classList.remove("beat"); void w.offsetWidth; w.classList.add("beat");
+}
+
+function renderEpi({ s, sd, hw }) {
+  const e = sd.epipen || {}, max = e.max_angle ?? CFG.challenges.epipen.max_angle_from_vertical_deg, done = s.completed.includes("epipen");
+  const hasXY = e.x !== null && e.x !== undefined && e.y !== null && e.y !== undefined;
+  const angle = +(e.angle ?? 90);
+  const x = hasXY ? +e.x : angle, y = hasXY ? +e.y : 0;       // one-axis IMU: show the tilt in one plane
+  $("pen").style.transform = `translate(${y * .12}px,0) rotate(${clamp(x, -70, 70)}deg) skewX(${clamp(y, -60, 60) * .22}deg)`;
+  $("epiTilt").textContent = Math.round(Math.abs(angle)) + "° from vertical";
+  $("epiX").textContent = hasXY ? Math.round(x) + "°" : "—"; $("epiY").textContent = hasXY ? Math.round(y) + "°" : "not measured";
+  const aligned = Math.abs(angle) <= max, contact = !!e.contact;
+  $("cone").setAttribute("d", `M122 140 ${122 - Math.tan(max * Math.PI / 180) * 118} 22h${2 * Math.tan(max * Math.PI / 180) * 118}Z`);
+  $("contactShadow").setAttribute("opacity", contact ? ".55" : ".18");
+  const held = done ? (e.target || 3) : e.held || 0, target = e.target || 3;
+  $("holdNum").textContent = done ? target : held.toFixed(held ? 1 : 0); $("holdTarget").textContent = target;
+  $("holdProg").style.strokeDashoffset = 201 * (1 - clamp(held / target, 0, 1));
+  $("holdRing").classList.toggle("complete", done); $("holdRing").setAttribute("aria-valuenow", held.toFixed(1)); $("holdRing").setAttribute("aria-valuemax", target);
+  if (done) pill("epiPill", "Dose given", "green");
+  else if (!contact) pill("epiPill", "No contact", "grey");
+  else if (!aligned) pill("epiPill", "Adjust tilt", "orange");
+  else pill("epiPill", "Aligned · holding", "blue");
+  $("epiFoot").textContent = `Within ${max}° of vertical + contact for ${target} s`;
+  $("epiTag").textContent = hasXY ? "X/Y from demo" : "tilt measured · contact by operator";
+  $("epiPad").classList.toggle("draggable", !hw);
+}
+
+function renderWound({ s, p }) {
+  const sev = +(p.severity ?? CFG.game.patient.severity_start), t = performance.now() / 1000;
+  view.sevHist = [...view.sevHist.filter((x) => t - x[0] < 4), [t, sev]];
+  const d = view.sevHist.length > 1 ? sev - view.sevHist[0][1] : 0;
+  $("sevNum").textContent = Math.round(sev) + "%"; $("sevFill").style.width = sev + "%"; $("sevBar").setAttribute("aria-valuenow", Math.round(sev));
+  const k = sev / 100;
+  $("redness").style.opacity = .12 + k * .85; $("redness").style.setProperty("--area", .7 + k * .6);
+  $("cut").style.setProperty("--size", .55 + k * 1.1);
+  $("woundVisual").style.setProperty("--sev", k.toFixed(2));
+  $("woundVisual").classList.toggle("calm", d <= 0.05 || s.phase !== "ACTIVE");     // rings only while worsening
+  const prev = view.woundStatus, hy = prev ? 3 : 0;
+  const st = sev >= 70 - (prev === "critical" ? hy : 0) ? "critical" : sev >= 30 - (prev !== "mild" ? hy : 0) ? "worsening" : "mild";
+  view.woundStatus = st;
+  const trendWord = d > 0.05 ? "Worsening" : d < -0.05 ? "Improving" : "Moderate";
+  pill("woundPill", st === "critical" ? "Critical" : st === "worsening" ? trendWord : sev < 5 ? "Clean" : "Mild",
+    st === "critical" ? "red" : st === "worsening" ? (d > 0.05 ? "orange" : "blue") : "green");
+  $("sevTrend").textContent = s.phase !== "ACTIVE" ? "—" : d > 0.05 ? "↑ Getting worse" : d < -0.05 ? "↓ Improving" : "→ Steady";
+}
+
+function renderSplinter({ s, sd }) {
+  const sp = sd.splinter || {}, removed = s.completed.includes("splinter") || sp.removed;
+  $("splVisual").classList.toggle("removed", !!removed);
+  $("splVisual").classList.toggle("touching", !!sp.touching && !removed);
+  $("touchNum").textContent = sp.edge_touches || 0;
+  if (removed) pill("splPill", "Removed", "green");
+  else if (sp.touching) pill("splPill", "Touching skin", "orange");
+  else pill("splPill", "Detected", "red");
+  $("splText").textContent = removed ? "Splinter lifted out" : sp.touching ? "Careful: tweezers on the skin" : "Highlighted: splinter in the skin";
+}
+
+function renderRewards({ s }) {
+  const tok = $("tokens");
+  if (!tok.children.length) for (const k of CONDS) tok.insertAdjacentHTML("beforeend",
+    `<span class="token" id="tok-${k}" title="${NAMES[k]}" aria-label="${NAMES[k]} token"><svg viewBox="0 0 24 24"><use href="#${ICON[k]}"/></svg></span>`);
+  const bd = $("badges");
+  if (!bd.children.length) for (const [k, [name, d, kind]] of Object.entries(BADGES)) bd.insertAdjacentHTML("beforeend",
+    `<div class="badge locked" id="badge-${k}"><svg viewBox="0 0 72 78" aria-hidden="true"><use href="#shield"/><path d="${d}" ${kind === "fill" ? 'fill="#fff"' : 'fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"'}/></svg>${name}</div>`);
+  // awards: exactly once per condition / badge, even if snapshots repeat
+  for (const k of CONDS) {
+    const earned = s.completed.includes(k), el = $("tok-" + k);
+    if (earned && !view.awarded.has(k)) { view.awarded.add(k); if (!view.first) celebrate(k); else el.classList.add("earned"); }
+    if (!earned && view.awarded.has(k)) view.awarded.delete(k);
+    if (!earned) el.classList.remove("earned");
+    el.setAttribute("aria-label", `${NAMES[k]} token ${earned ? "earned" : "not earned"}`);
+  }
+  for (const k of Object.keys(BADGES)) {
+    const on = (s.badges || []).includes(k), el = $("badge-" + k);
+    if (on && !view.badgesSeen.has(k)) { view.badgesSeen.add(k); el.classList.remove("locked"); if (!view.first) { el.classList.add("reveal"); feed(`Badge: <b>${BADGES[k][0]}</b>`); chime(2); } }
+    if (!on) { view.badgesSeen.delete(k); el.classList.add("locked"); el.classList.remove("reveal"); }
+  }
+  $("tokenCount").textContent = s.tokens || 0;
+  const per = s.points_per_level || 400, xp = (s.points || 0) % per;
+  $("xpNum").textContent = xp; $("xpMax").textContent = per;
+  $("xpFill").style.width = xp / per * 100 + "%"; $("xpBar").setAttribute("aria-valuenow", xp); $("xpBar").setAttribute("aria-valuemax", per);
+  if (s.phase === "IDLE" && view.lastPhase !== "IDLE") feed("Treat every condition. They all count at once.");
+  view.lastPhase = s.phase;
+}
+
+function celebrate(k) {
+  const label = { cpr: "Heart restarted", wound: "Bleeding controlled", fluids: "Fluids stabilized", epipen: "EpiPen dose given", splinter: "Splinter removed" }[k];
+  feed(`<b>✓ ${label}</b> · +${CFG.game.rewards.points_per_token} pts · +${CFG.game.success_bonus} health`);
+  chime(1);
+  const slot = $("tok-" + k), from = $(CARD[k]).querySelector("h2");
+  if (reduceMotion || !slot || !from) { slot.classList.add("earned"); return; }
+  const a = from.getBoundingClientRect(), b = slot.getBoundingClientRect();
+  const fly = slot.cloneNode(true); fly.removeAttribute("id"); fly.classList.add("earned");
+  Object.assign(fly.style, { position: "fixed", left: a.left + "px", top: a.top + "px", width: b.width + "px", height: b.height + "px", zIndex: 5, pointerEvents: "none", margin: 0 });
+  document.body.append(fly);
+  fly.animate([{ transform: "translate(0,0) scale(.8)", opacity: .9 }, { transform: `translate(${b.left - a.left}px,${b.top - a.top}px) scale(1)`, opacity: 1 }],
+    { duration: 700, easing: "cubic-bezier(.3,.7,.3,1)" }).onfinish = () => { fly.remove(); slot.classList.add("earned", "pop"); setTimeout(() => slot.classList.remove("pop"), 600); };
+}
+function feed(html) { $("feed").innerHTML = html; }
+let subTimer;
+function showSubtitle(text) {
+  view.lastSub = text;
+  $("subtitle").innerHTML = `<b>Dr. H3-A1TH:</b> ${text.replace(/</g, "&lt;")}`;
+  clearTimeout(subTimer); subTimer = setTimeout(() => ($("subtitle").textContent = ""), Math.max(4000, text.split(" ").length * 450));
+}
+
+/* sound: optional, soft */
+let sound = false, actx = null;
+function chime(n) {
+  if (!sound) return;
+  try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume();
+    [660, 880, 990].slice(0, n + 1).forEach((f, i) => { const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + i * .12;
+      o.type = "sine"; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.04, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .35);
+      o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + .4); }); } catch { sound = false; }
+}
+
+/* ============================================================== controls */
+$("pauseBtn").onclick = () => Live.cmd("toggle_pause");
+$("startBtn").onclick = () => Live.cmd("start", { players: 4 });
+$("resetBtn").onclick = () => { Live.cmd("reset"); view.awarded.clear(); view.badgesSeen.clear(); };
+$("modeDemo").onclick = () => Live.cmd("sensor_mode", { value: "demo" });
+$("modeHw").onclick = () => Live.cmd("sensor_mode", { value: "hardware" });
+$("hintBtn").onclick = () => {
+  const s = view.snap || {}, d = (s.patient || {}).drains || {};
+  const open = CONDS.filter((k) => !(s.completed || []).includes(k));
+  const box = $("hintBox");
+  if (!open.length) { box.textContent = "Every condition is treated. Great work!"; }
+  else { const k = open.reduce((a, b) => ((d[b] || 0) + (b === "splinter" ? d.severity || 0 : 0) > (d[a] || 0) + (a === "splinter" ? d.severity || 0 : 0) ? b : a));
+    box.textContent = HINTS[k]; if (s.phase === "ACTIVE") Live.cmd("hint"); }
+  box.hidden = false; $("hintBtn").setAttribute("aria-expanded", "true");
+  clearTimeout(box._t); box._t = setTimeout(() => { box.hidden = true; $("hintBtn").setAttribute("aria-expanded", "false"); }, 9000);
+};
+$("soundBtn").onclick = () => { sound = !sound; $("soundBtn").setAttribute("aria-pressed", String(sound));
+  $("soundBtn").setAttribute("aria-label", sound ? "Turn feedback sound off" : "Turn feedback sound on"); $("soundSlash").style.display = sound ? "none" : ""; chime(0); };
+// CPR
+$("cPress").onclick = () => update({ cprPress: true });
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space" && !e.repeat && !/INPUT|BUTTON|SELECT|TEXTAREA|SUMMARY/.test(document.activeElement.tagName) && !$("cPress").disabled) { e.preventDefault(); update({ cprPress: true }); }
+});
+$("cAuto").oninput = (e) => { demo.autoBpm = +e.target.value; $("cAutoOut").textContent = demo.autoBpm ? demo.autoBpm + " /min" : "off"; };
+// bleeding
+const setProx = (v) => { demo.prox = v; demo.usedProx = true; $("wProx").value = v; $("wProxOut").textContent = v; update({ pressureProx: v }); };
+$("wProx").oninput = (e) => setProx(+e.target.value);
+$("wPress").onclick = () => setProx(700); $("wLift").onclick = () => setProx(0);
+// fluids
+document.querySelectorAll("[data-turn]").forEach((b) => (b.onclick = () => update({ fluidTurn: +b.dataset.turn })));
+$("fLvl").oninput = (e) => { $("fLvlOut").textContent = e.target.value + "%"; update({ fluidLevel: +e.target.value }); };
+// EpiPen
+const setXY = (x, y) => { demo.usedEpi = true; demo.x = Math.round(clamp(x, -60, 60)); demo.y = Math.round(clamp(y, -60, 60));
+  $("eX").value = demo.x; $("eY").value = demo.y; $("eXOut").textContent = demo.x + "°"; $("eYOut").textContent = demo.y + "°"; update({ epiX: demo.x, epiY: demo.y }); };
+$("eX").oninput = (e) => setXY(+e.target.value, demo.y); $("eY").oninput = (e) => setXY(demo.x, +e.target.value);
+$("eContact").onchange = (e) => update({ epiContact: e.target.checked });
+let dragging = false;
+const pad = $("epiPad");
+pad.onpointerdown = (e) => { if (mode() === "hardware") return; dragging = true; pad.setPointerCapture(e.pointerId); dragTo(e); };
+pad.onpointermove = (e) => dragging && dragTo(e);
+pad.onpointerup = pad.onpointercancel = () => (dragging = false);
+function dragTo(e) { const r = pad.getBoundingClientRect(); setXY((e.clientX - r.left - r.width * .58) / r.width * 140, (e.clientY - r.top - r.height * .45) / r.height * 120); }
+// splinter
+$("sTouch").onclick = () => { update({ splinterTouch: true }); setTimeout(() => update({ splinterTouch: false }), 600); };
+$("sRemoved").onclick = () => update({ splinterRemoved: true });
+
+/* demo streams: once this page's demo controls are used, the continuous sensors keep reporting
+   like the Pi does (5 Hz). Pages nobody touches send nothing, so several screens can be open. */
+setInterval(() => {
+  if (mode() === "hardware" || !view.snap) return;
+  if (demo.usedProx) update({ pressureProx: demo.prox });
+  if (demo.usedEpi) ingest(epiEvent());
+}, 200);
+/* demo auto-compressions */
+(function autoCpr() {
+  const now = performance.now();
+  if (demo.autoBpm > 0 && mode() !== "hardware" && now >= demo.nextPress) { update({ cprPress: true }); demo.nextPress = now + 60000 / demo.autoBpm; }
+  setTimeout(autoCpr, 20);
+})();
+/* offline preview clock */
+setInterval(() => { if (Live.local) { Live.local.tick(.1); view.snap = Live.local.snapshot(); render(); } }, 100);
+/* keep time-based visuals (CPR idle, severity trend) current between snapshots */
+setInterval(() => { if (view.snap && !Live.local) render(); }, 250);
+
+Live.connect();
+if (Live.local) { view.snap = Live.local.snapshot(); }
+render();
+</script>
+</body>
+</html>
