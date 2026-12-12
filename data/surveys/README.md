@@ -28,7 +28,8 @@ Ten students (P01–P10) completed a paper survey after playing one game at the 
 
 ## Coding rules
 
-- A blank cell means the student left that row empty. Three ratings are blank: P02 *competent* (the student wrote "?"), P03 *organic*, and P05 *strange*. Blank ratings are excluded from that student's dimension average.
+- Two team members transcribed the forms together, and `responses.csv` follows their transcription, which is the one our report uses.
+- A blank cell means the student left that row empty. Two ratings are blank: P02 *competent* (the student wrote "?") and P03 *organic*. Blank ratings are excluded from that student's dimension average.
 - Where a student marked two boxes in one row, we used the darker, final mark (P02 *feeling*, P09 *capable*).
 - Each dimension score is the mean of a student's available items in that dimension. We report the mean and standard deviation of those scores across students.
 
