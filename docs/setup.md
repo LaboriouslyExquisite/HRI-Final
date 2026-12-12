@@ -97,7 +97,7 @@ Reachy aims its gaze at each station from fixed head angles rather than from its
 4. **Before students arrive:** on the Operator tab, use **Ping robot** and **Say test line**, then press the CPR heart, turn the IV knob, cover the wound, and tilt the EpiPen to confirm that the readings change.
 5. **During a game:** press **Start game** after the students agree to play. Hold **EpiPen administered** (key **A**) while a student holds the pen against the thigh, and press **Splinter removed** (key **X**) when the splinter is out. **Mark station done** (key **D**) completes a problem if a sensor fails, and **Rescue** (key **R**) ends the game kindly. Keys **S** and **P** start and pause the game. Every operator action is logged.
 
-**If the cloud voice fails** (for example, on a slow venue network), set **Voice comes from → this dashboard** on the Operator tab. The laptop's built-in text-to-speech then speaks every line through the dashboard. We used this fallback at the K-12 event.
+**If the cloud voice fails** (for example, on a slow venue network), set **Voice comes from → this dashboard** on the Operator tab. The laptop's built-in text-to-speech then speaks every line through the dashboard. We used this fallback at the K-12 event, where Reachy Mini could not run on the venue network.
 
 ## 6. Running without the robot or the props
 

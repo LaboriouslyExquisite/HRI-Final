@@ -4,7 +4,7 @@ The game server writes one JSON-lines file per game to `logs/session_<date>_<tim
 
 ## Logs from the K-12 event
 
-We did not keep the game logs from the K-12 event, where the venue network could not support the robot's cloud voice and we ran the game with the laptop's text-to-speech fallback. Our evaluation therefore relies on the post-game surveys in [../surveys](../surveys) and on our observations.
+We did not keep the game logs from the K-12 event, where the venue network could not support our system. Reachy Mini did not move at the event, so we ran the game from the dashboard, and the laptop's text-to-speech voice spoke Dr. H3-A1TH's lines. Our evaluation therefore relies on the post-game surveys in [../surveys](../surveys).
 
 ## Example logs
 
