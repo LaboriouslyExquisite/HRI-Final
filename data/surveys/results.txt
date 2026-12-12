@@ -2,14 +2,14 @@ n = 10 students
 
 RoSAS dimensions (1-7): mean of each student's item average
   warmth      M = 3.26  SD = 1.60  range = 1.17-6.00
-  competence  M = 4.13  SD = 1.29  range = 2.17-5.67
-  discomfort  M = 1.90  SD = 0.61  range = 1.17-2.80
+  competence  M = 4.11  SD = 1.31  range = 2.17-5.67
+  discomfort  M = 1.88  SD = 0.58  range = 1.17-2.67
 
 RoSAS items, highest to lowest
   interactive    M = 5.00  (n = 10)
   happy          M = 4.40  (n = 10)
   responsive     M = 4.40  (n = 10)
-  capable        M = 4.30  (n = 10)
+  capable        M = 4.20  (n = 10)
   knowledgeable  M = 4.10  (n = 10)
   compassionate  M = 3.70  (n = 10)
   social         M = 3.50  (n = 10)
@@ -19,8 +19,8 @@ RoSAS items, highest to lowest
   feeling        M = 2.80  (n = 10)
   awkward        M = 2.70  (n = 10)
   strange        M = 2.44  (n = 9)
-  scary          M = 2.20  (n = 10)
   emotional      M = 2.10  (n = 10)
+  scary          M = 2.10  (n = 10)
   aggressive     M = 1.40  (n = 10)
   dangerous      M = 1.30  (n = 10)
   awful          M = 1.30  (n = 10)
