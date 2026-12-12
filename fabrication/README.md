@@ -16,7 +16,7 @@ We chose each material by the part's shape, how often students handle it, and ho
 
 ## Laser-cut files
 
-The SVG files are in millimeters. **Red** hairlines are cuts, and **blue** hairlines are scores or light engravings (the IV bag's fill marks and "IV" label). We redrew these files from photographs of the finished props after the event, so the dimensions are approximate; measure your sensors and stock before cutting.
+The SVG files are in millimeters. **Red** hairlines are cuts, and **blue** hairlines are scores or light engravings (the fill marks on the IV bag). We redrew these files from photographs of the finished props after the event, so the dimensions are approximate; measure your sensors and stock before cutting.
 
 - **CPR heart:** 80 mm wide. The felt backing heart is 115 mm wide; cut it from felt on the laser or print it at 100% as a template for scissors.
 - **IV bag:** three 90 × 140 mm panels (front, spacer frame, back) clamped with four M3 bolts. The spacer frame's pocket holds the blue insert. The front panel has a 7.5 mm hole for the encoder shaft and four 2.7 mm holes for the breakout board; check these against your board before cutting.

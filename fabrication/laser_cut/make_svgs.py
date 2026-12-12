@@ -56,7 +56,7 @@ for i in range(3):
         parts.append(circle(ex, ey, 7.5))
         for dx, dy in [(-10, -10), (10, -10), (-10, 10), (10, 10)]:
             parts.append(circle(ex + dx, ey + dy, 2.7))
-        # fill-level graduations (score) and "IV" label
+        # fill-level graduations (score)
         for k in range(6):
             yy = y0 + 28 + k * 12
             parts.append(f'<line x1="{x0+12}" y1="{yy}" x2="{x0 + (30 if k % 2 == 0 else 22)}" y2="{yy}" {SCORE}/>')

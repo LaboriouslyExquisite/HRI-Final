@@ -1,32 +1,29 @@
 n = 10 students
 
-RoSAS dimensions (1-7): mean of each student's item average
-  warmth      M = 3.26  SD = 1.60  range = 1.17-6.00
-  competence  M = 4.10  SD = 1.30  range = 2.17-5.67
-  discomfort  M = 1.88  SD = 0.59  range = 1.17-2.67
+Table III. RoSAS words (1-7), highest to lowest mean
+  interactive    M = 5.00  SD = 2.26  range = 1-7  n = 10
+  happy          M = 4.40  SD = 2.37  range = 1-7  n = 10
+  responsive     M = 4.40  SD = 2.37  range = 1-7  n = 10
+  knowledgeable  M = 4.10  SD = 1.85  range = 2-7  n = 10
+  capable        M = 4.10  SD = 2.38  range = 1-7  n = 10
+  compassionate  M = 3.70  SD = 2.06  range = 1-7  n = 10
+  social         M = 3.50  SD = 2.17  range = 1-7  n = 10
+  competent      M = 3.44  SD = 1.67  range = 2-7  n = 9
+  reliable       M = 3.40  SD = 1.26  range = 1-5  n = 10
+  organic        M = 2.89  SD = 1.36  range = 1-4  n = 9
+  feeling        M = 2.80  SD = 2.35  range = 1-7  n = 10
+  awkward        M = 2.70  SD = 1.83  range = 1-7  n = 10
+  strange        M = 2.50  SD = 1.27  range = 1-5  n = 10
+  scary          M = 2.10  SD = 1.85  range = 1-6  n = 10
+  emotional      M = 2.10  SD = 1.91  range = 1-7  n = 10
+  aggressive     M = 1.40  SD = 0.97  range = 1-4  n = 10
+  dangerous      M = 1.30  SD = 0.48  range = 1-2  n = 10
+  awful          M = 1.30  SD = 0.95  range = 1-4  n = 10
 
-RoSAS items, highest to lowest
-  interactive    M = 5.00  (n = 10)
-  happy          M = 4.40  (n = 10)
-  responsive     M = 4.40  (n = 10)
-  knowledgeable  M = 4.10  (n = 10)
-  capable        M = 4.10  (n = 10)
-  compassionate  M = 3.70  (n = 10)
-  social         M = 3.50  (n = 10)
-  competent      M = 3.44  (n = 9)
-  reliable       M = 3.40  (n = 10)
-  organic        M = 2.89  (n = 9)
-  feeling        M = 2.80  (n = 10)
-  awkward        M = 2.70  (n = 10)
-  strange        M = 2.50  (n = 10)
-  emotional      M = 2.10  (n = 10)
-  scary          M = 2.10  (n = 10)
-  aggressive     M = 1.40  (n = 10)
-  dangerous      M = 1.30  (n = 10)
-  awful          M = 1.30  (n = 10)
-
-Learning items (1-5), one-sided Wilcoxon signed-rank test against neutral (3)
+Table IV. Learning items (1-5)
   I understand how CPR, wound care, and EpiPens help the body.
-    M = 3.40  SD = 1.17  median = 4  agree = 6/10  p = 0.22
+    M = 3.40  SD = 1.17  range = 1-5  n = 10  median = 4  agree (4-5) = 6/10
+    one-sided Wilcoxon signed-rank test against neutral (3): p = 0.22
   I would know what to do in a medical emergency.
-    M = 3.10  SD = 1.20  median = 3  agree = 4/10  p = 0.49
+    M = 3.10  SD = 1.20  range = 1-5  n = 10  median = 3  agree (4-5) = 4/10
+    one-sided Wilcoxon signed-rank test against neutral (3): p = 0.49

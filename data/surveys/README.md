@@ -6,18 +6,12 @@ Ten students (P01–P10) completed a paper survey after playing one game at the 
 |---|---|
 | `responses.csv` | Every rating from every form, one row per student |
 | `scans/` | Photographs of both pages of each completed form |
-| `analyze.py` | Recomputes the descriptive statistics and tests reported in Section V of our report |
+| `analyze.py` | Recomputes Tables III and IV in Section V of our report |
 | `results.txt` | Output of `analyze.py` |
 
 ## Measures
 
-**Robotic Social Attributes Scale (RoSAS).** Students rated how well each of 18 words describes the robot, from 1 (not at all) to 7 (very much so). The words form three dimensions (Carpinella et al., HRI 2017):
-
-| Dimension | Items (column names in `responses.csv`) |
-|---|---|
-| Warmth | feeling, happy, compassionate, social, emotional, organic |
-| Competence | knowledgeable, reliable, competent, responsive, capable, interactive |
-| Discomfort | dangerous, awkward, aggressive, strange, awful, scary |
+**Robotic Social Attributes Scale (RoSAS).** Students rated how well each of 18 words describes the robot, from 1 (not at all) to 7 (very much so) (Carpinella et al., HRI 2017). The column names in `responses.csv` are the words: dangerous, awkward, aggressive, feeling, strange, knowledgeable, reliable, happy, compassionate, awful, competent, social, responsive, scary, capable, emotional, interactive, and organic. We analyze each word on its own and do not average the words into RoSAS's warmth, competence, and discomfort subscales.
 
 **Learning items.** Students rated two statements from 1 (strongly disagree) to 5 (strongly agree):
 
@@ -29,9 +23,8 @@ Ten students (P01–P10) completed a paper survey after playing one game at the 
 ## Coding rules
 
 - Two team members transcribed the forms together, and `responses.csv` follows their transcription, which is the one our report uses.
-- A blank cell means the student left that row empty. Two ratings are blank: P02 *competent* (the student wrote "?") and P03 *organic*. Blank ratings are excluded from that student's dimension average.
+- A blank cell means the student left that row empty. Two ratings are blank: P02 *competent* (the student wrote "?") and P03 *organic*, so those two words have 9 ratings each.
 - Where a student marked two boxes in one row, we used the darker, final mark (P02 *feeling*, P09 *capable*).
-- Each dimension score is the mean of a student's available items in that dimension. We report the mean and standard deviation of those scores across students.
 
 ## Reproduce the results
 
@@ -40,4 +33,4 @@ pip install scipy
 python analyze.py
 ```
 
-The script reports each RoSAS dimension (mean, SD, range), every RoSAS item from highest to lowest, and, for each learning item, the mean, SD, median, the number of students who agreed (4 or 5), and a one-sided Wilcoxon signed-rank test against the neutral midpoint (3).
+The script prints Table III (each RoSAS word's mean, SD, range, and number of ratings, from highest to lowest mean) and Table IV (the same for each learning item, plus the median and the number of students who agreed with a 4 or 5). It also prints a one-sided Wilcoxon signed-rank test of each learning item against the neutral midpoint (3).
